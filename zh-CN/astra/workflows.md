@@ -1,0 +1,90 @@
+<sub>🌐 [English](../../astra/workflows.md) · **简体中文** · [日本語](../../ja/astra/workflows.md)</sub>
+
+> [!NOTE]
+> 本页由英文原文翻译而来。如有出入，以[英文原文](../../astra/workflows.md)为准。
+
+<sub>[用 GPT-6.3 Astra 做交易](README.md)</sub>
+
+# 🔁 用 GPT-6.3 Astra 做研究的工作流
+
+一条可重复的流水线：把一个模糊的想法变成你被允许进行模拟交易的策略。每一步都有一个提示词（chatgpt.com）。
+
+```mermaid
+flowchart LR
+    A[1 · 想法 → 规格] --> B[3 · 回测]
+    P[2 · 论文 → 规则] --> B
+    B --> C[4 · 滚动前推]
+    C --> D[5 · 审核]
+    D -->|修改| B
+    D -->|通过| E[6 · 模拟交易]
+    E --> F[7 · 复盘与日志]
+    F -->|达到标准| G[小资金实盘]
+```
+
+---
+
+## 1. 想法 → 规格
+
+把「买正在涨的东西」变成精确、可检验的规则：选股范围、信号、入场、出场、仓位、调仓、成本，以及什么能证明它是错的。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E5%B8%AE%E6%88%91%E6%8A%8A%E4%B8%80%E4%B8%AA%E4%BA%A4%E6%98%93%E6%83%B3%E6%B3%95%E5%8F%98%E6%88%90%E4%B8%80%E9%A1%B5%E7%AD%96%E7%95%A5%E8%A7%84%E6%A0%BC%E3%80%82%E4%B8%80%E6%AC%A1%E9%97%AE%E6%88%91%E4%B8%80%E4%B8%AA%E9%97%AE%E9%A2%98%EF%BC%8C%E4%BE%9D%E6%AC%A1%E5%85%B3%E4%BA%8E%EF%BC%9A%E9%80%89%E8%82%A1%E8%8C%83%E5%9B%B4%E3%80%81%E4%BF%A1%E5%8F%B7%EF%BC%88%E7%B2%BE%E7%A1%AE%E5%85%AC%E5%BC%8F%EF%BC%89%E3%80%81%E5%85%A5%E5%9C%BA%E3%80%81%E5%87%BA%E5%9C%BA%E3%80%81%E4%BB%93%E4%BD%8D%E3%80%81%E8%B0%83%E4%BB%93%E9%A2%91%E7%8E%87%E3%80%81%E6%88%90%E6%9C%AC%E3%80%81%E6%95%B0%E6%8D%AE%E6%9D%A5%E6%BA%90%E3%80%81%E5%9F%BA%E5%87%86%EF%BC%8C%E4%BB%A5%E5%8F%8A%E4%BB%80%E4%B9%88%E7%BB%93%E6%9E%9C%E4%BC%9A%E8%AE%A9%E6%88%91%E5%90%A6%E5%AE%9A%E8%BF%99%E4%B8%AA%E6%83%B3%E6%B3%95%E3%80%82%E5%AE%8C%E6%88%90%E5%90%8E%E7%94%A8%20markdown%20%E8%BE%93%E5%87%BA%E5%AE%8C%E6%95%B4%E8%A7%84%E6%A0%BC%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+## 2. 论文 → 规则
+
+阅读一篇研究论文（或一条爆火的帖子），提取精确规则、标注出的假设和复现计划。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E6%88%91%E4%BC%9A%E7%B2%98%E8%B4%B4%E4%B8%80%E7%AF%87%E9%87%8F%E5%8C%96%E7%A0%94%E7%A9%B6%E8%AE%BA%E6%96%87%EF%BC%88%E6%88%96%E5%AE%83%E7%9A%84%E6%91%98%E8%A6%81%E5%92%8C%E6%96%B9%E6%B3%95%E9%83%A8%E5%88%86%EF%BC%89%E3%80%82%E8%AF%B7%E6%8F%90%E5%8F%96%EF%BC%9A%E7%B2%BE%E7%A1%AE%E7%9A%84%E4%BA%A4%E6%98%93%E8%A7%84%E5%88%99%E3%80%81%E4%BD%BF%E7%94%A8%E7%9A%84%E6%95%B0%E6%8D%AE%E5%92%8C%E9%80%89%E8%82%A1%E8%8C%83%E5%9B%B4%E3%80%81%E6%A0%B7%E6%9C%AC%E6%9C%9F%E3%80%81%E6%8A%A5%E5%91%8A%E7%9A%84%E8%A1%A8%E7%8E%B0%EF%BC%88%E5%A4%8F%E6%99%AE%E3%80%81%E6%94%B6%E7%9B%8A%E3%80%81t%20%E7%BB%9F%E8%AE%A1%E9%87%8F%EF%BC%89%E3%80%81%E5%A4%8D%E7%8E%B0%E5%AE%83%E9%9C%80%E8%A6%81%E6%88%91%E5%81%9A%E7%9A%84%E6%AF%8F%E4%B8%80%E4%B8%AA%E5%81%87%E8%AE%BE%E3%80%81%E5%AE%83%E4%B8%BA%E4%BB%80%E4%B9%88%E6%9C%89%E6%95%88%E7%9A%84%E7%BB%8F%E6%B5%8E%E9%80%BB%E8%BE%91%EF%BC%8C%E4%BB%A5%E5%8F%8A%E4%B8%80%E4%B8%AA%E5%B8%A6%E6%A0%B7%E6%9C%AC%E5%A4%96%E6%A3%80%E9%AA%8C%E7%9A%84%E5%A4%8D%E7%8E%B0%E8%AE%A1%E5%88%92%E3%80%82%E6%A0%87%E8%AE%B0%E5%87%BA%E4%BB%BB%E4%BD%95%E6%9C%89%E6%95%B0%E6%8D%AE%E6%8C%96%E6%8E%98%E5%AB%8C%E7%96%91%E7%9A%84%E5%9C%B0%E6%96%B9%E3%80%82%E7%AD%89%E6%88%91%E7%B2%98%E8%B4%B4%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+## 3. 回测
+
+用诚实的默认设置实现规格：下一根K线成交、计入成本、样本外检验。
+
+[![Open in GPT-6.3 Astra](https://img.shields.io/badge/Open_in_Astra-→-0F172A?style=for-the-badge)](https://chatgpt.com/?q=%E9%98%85%E8%AF%BB%20zh-CN%2Fbacktesting%2Fchecklist.md%20%E5%92%8C%20code%2Fqtlib.py%E3%80%82%E5%90%91%E6%88%91%E7%B4%A2%E8%A6%81%E7%AD%96%E7%95%A5%E8%A7%84%E6%A0%BC%EF%BC%88%E5%A6%82%E6%9E%9C%E5%AD%98%E5%9C%A8%20my-strategy-spec.md%20%E5%B0%B1%E7%9B%B4%E6%8E%A5%E4%BD%BF%E7%94%A8%EF%BC%89%E3%80%82%E7%94%A8%20qtlib%20%E5%9C%A8%20code%2Fstrategies%2F%20%E4%B8%AD%E6%8A%8A%E7%AD%96%E7%95%A5%E5%AE%9E%E7%8E%B0%E4%B8%BA%E4%B8%80%E4%B8%AA%E6%96%B0%E8%84%9A%E6%9C%AC%EF%BC%8C%E5%85%88%E7%94%A8%20--synthetic%20%E8%BF%90%E8%A1%8C%EF%BC%8C%E5%86%8D%E7%94%A8%E7%9C%9F%E5%AE%9E%E6%95%B0%E6%8D%AE%E8%BF%90%E8%A1%8C%EF%BC%8C%E5%B9%B6%E7%BB%99%E6%88%91%E7%9C%8B%E7%BB%93%E6%9E%9C%E8%A1%A8%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82&repo=MAXdeg0%2Fawesome-astra-trading)
+
+## 4. 滚动前推
+
+只用过去的数据选择参数，向前推进，重复，然后把各段样本外结果拼成一条曲线。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E7%94%A8%20Python%20%E4%B8%BA%E5%9D%87%E7%BA%BF%E4%BA%A4%E5%8F%89%E7%AD%96%E7%95%A5%E5%86%99%E4%B8%80%E4%B8%AA%E6%BB%9A%E5%8A%A8%E5%89%8D%E6%8E%A8%E4%BC%98%E5%8C%96%EF%BC%9A%E8%AE%AD%E7%BB%83%E7%AA%97%E5%8F%A3%203%20%E5%B9%B4%EF%BC%8C%E6%B5%8B%E8%AF%95%E7%AA%97%E5%8F%A3%201%20%E5%B9%B4%EF%BC%8C%E6%BB%9A%E5%8A%A8%E5%90%91%E5%89%8D%EF%BC%9B%E6%AF%8F%E4%B8%80%E6%AD%A5%E5%9C%A8%E8%AE%AD%E7%BB%83%E7%AA%97%E5%8F%A3%E4%B8%AD%E9%80%89%E5%87%BA%E5%A4%8F%E6%99%AE%E6%9C%80%E9%AB%98%E7%9A%84%E5%BF%AB%2F%E6%85%A2%E5%9D%87%E7%BA%BF%E9%95%BF%E5%BA%A6%EF%BC%8C%E7%84%B6%E5%90%8E%E5%8F%AA%E5%BA%94%E7%94%A8%E4%BA%8E%E4%B8%8B%E4%B8%80%E4%B8%AA%E6%B5%8B%E8%AF%95%E7%AA%97%E5%8F%A3%E3%80%82%E6%8A%8A%E6%89%80%E6%9C%89%E6%B5%8B%E8%AF%95%E7%AA%97%E5%8F%A3%E6%8B%BC%E6%88%90%E4%B8%80%E6%9D%A1%E8%B5%84%E9%87%91%E6%9B%B2%E7%BA%BF%EF%BC%8C%E5%B9%B6%E4%B8%8E%E6%A0%B7%E6%9C%AC%E5%86%85%E4%BC%98%E5%8C%96%E7%9A%84%E6%9B%B2%E7%BA%BF%E6%AF%94%E8%BE%83%E3%80%82%E8%A7%A3%E9%87%8A%E4%B8%A4%E8%80%85%E7%9A%84%E5%B7%AE%E8%B7%9D%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+## 5. 审核
+
+一位独立、挑剔的审核员，最好是一个没写过这段代码的全新 GPT-6.3 Astra 会话。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E4%BD%A0%E6%98%AF%E9%87%8F%E5%8C%96%E5%9F%BA%E9%87%91%E9%87%8C%E4%B8%80%E4%BD%8D%E6%8C%81%E6%80%80%E7%96%91%E6%80%81%E5%BA%A6%E7%9A%84%E6%8A%95%E8%B5%84%E7%BB%84%E5%90%88%E7%BB%8F%E7%90%86%E3%80%82%E6%88%91%E4%BC%9A%E7%B2%98%E8%B4%B4%E7%AD%96%E7%95%A5%E8%A7%84%E6%A0%BC%E3%80%81%E4%BB%A3%E7%A0%81%E5%92%8C%E7%BB%93%E6%9E%9C%E3%80%82%E6%89%BE%E5%87%BA%E6%9C%AA%E6%9D%A5%E5%87%BD%E6%95%B0%E3%80%81%E5%B9%B8%E5%AD%98%E8%80%85%E5%81%8F%E5%B7%AE%E3%80%81%E7%BC%BA%E5%A4%B1%E6%88%90%E6%9C%AC%E3%80%81%E4%B8%8D%E5%8F%AF%E8%83%BD%E7%9A%84%E6%88%90%E4%BA%A4%E3%80%81%E8%BF%87%E6%8B%9F%E5%90%88%E3%80%81%E5%AF%B9%E5%B8%82%E5%9C%BA%E4%BD%93%E5%88%B6%E7%9A%84%E4%BE%9D%E8%B5%96%E5%92%8C%E9%9A%90%E8%97%8F%E7%9A%84%E8%B4%9D%E5%A1%94%E3%80%82%E8%BE%93%E5%87%BA%EF%BC%9A%E7%BB%93%E8%AE%BA%EF%BC%88%E9%80%9A%E8%BF%87%20%2F%20%E4%BF%AE%E6%94%B9%20%2F%20%E5%90%A6%E5%86%B3%EF%BC%89%E3%80%81%E6%8C%89%E4%B8%A5%E9%87%8D%E7%A8%8B%E5%BA%A6%E6%8E%92%E5%BA%8F%E7%9A%84%E5%89%8D%205%20%E4%B8%AA%E9%97%AE%E9%A2%98%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%A6%81%E8%BF%90%E8%A1%8C%E7%9A%84%E5%85%B7%E4%BD%93%E6%A3%80%E9%AA%8C%E3%80%82%E4%B8%8D%E8%A6%81%E5%AE%A2%E6%B0%94%E3%80%82%E7%AD%89%E6%88%91%E7%B2%98%E8%B4%B4%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+## 6. 模拟交易
+
+把策略接入模拟账户，使用幂等订单、每日亏损熔断和日志。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E4%B8%BA%E6%88%91%E6%AF%8F%E6%97%A5%E8%B0%83%E4%BB%93%E7%9A%84%E7%AD%96%E7%95%A5%E8%AE%BE%E8%AE%A1%E4%B8%80%E4%B8%AA%E4%BD%BF%E7%94%A8%E5%88%B8%E5%95%86%E6%A8%A1%E6%8B%9F%E8%B4%A6%E6%88%B7%20API%EF%BC%88%E4%BE%8B%E5%A6%82%20Alpaca%EF%BC%89%E7%9A%84%E6%A8%A1%E6%8B%9F%E4%BA%A4%E6%98%93%E6%96%B9%E6%A1%88%E3%80%82%E5%8C%85%E6%8B%AC%EF%BC%9A%E6%AF%8F%E6%97%A5%E8%B0%83%E5%BA%A6%E5%99%A8%E3%80%81%E8%AE%A1%E7%AE%97%E7%9B%AE%E6%A0%87%E6%9D%83%E9%87%8D%E3%80%81%E4%B8%8E%E5%BD%93%E5%89%8D%E6%8C%81%E4%BB%93%E5%81%9A%E5%B7%AE%E3%80%81%E5%B9%82%E7%AD%89%E7%9A%84%E4%B8%8B%E5%8D%95%E3%80%81%E6%AF%8F%E6%97%A5%E4%BA%8F%E6%8D%9F%E7%86%94%E6%96%AD%E3%80%81%E6%8A%8A%E6%AF%8F%E7%AC%94%E8%AE%A2%E5%8D%95%E5%92%8C%E6%88%90%E4%BA%A4%E8%AE%B0%E5%BD%95%E5%88%B0%20CSV%EF%BC%8C%E4%BB%A5%E5%8F%8A%E6%94%B6%E7%9B%98%E6%8A%A5%E5%91%8A%E3%80%82%E7%BB%99%E6%88%91%E5%B8%A6%E6%B8%85%E6%99%B0%20TODO%20%E7%9A%84%20Python%20%E9%AA%A8%E6%9E%B6%EF%BC%8C%E5%B9%B6%E8%A7%A3%E9%87%8A%E5%8F%AF%E8%83%BD%E7%9A%84%E5%A4%B1%E8%B4%A5%E6%96%B9%E5%BC%8F%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+## 7. 复盘与日志
+
+把实盘/模拟成交与回测比较，跟踪滑点和错误，每天写下一条教训。
+
+[![Ask GPT-6.3 Astra](https://img.shields.io/badge/Ask_Astra-→-10A37F?style=for-the-badge)](https://chatgpt.com/?q=%E4%B8%BA%E7%B3%BB%E7%BB%9F%E5%8C%96%E4%BA%A4%E6%98%93%E8%80%85%E5%88%9B%E5%BB%BA%E4%B8%80%E4%B8%AA%E4%BA%A4%E6%98%93%E6%97%A5%E5%BF%97%E6%A8%A1%E6%9D%BF%EF%BC%88CSV%20%E5%88%97%20%2B%20markdown%20%E6%AF%8F%E6%97%A5%E5%A4%8D%E7%9B%98%EF%BC%89%EF%BC%9A%E8%AE%A1%E5%88%92%E5%85%A5%E5%9C%BA%20vs%20%E5%AE%9E%E9%99%85%E5%85%A5%E5%9C%BA%E3%80%81%E4%BB%A5%E5%9F%BA%E7%82%B9%E8%AE%A1%E7%9A%84%E6%BB%91%E7%82%B9%E3%80%81R%20%E5%80%8D%E6%95%B0%E3%80%81%E6%98%AF%E5%90%A6%E9%81%B5%E5%AE%88%E8%A7%84%E5%88%99%E3%80%81%E9%94%99%E8%AF%AF%E7%B1%BB%E5%88%AB%E3%80%81%E6%83%85%E7%BB%AA%E5%92%8C%E4%B8%80%E6%9D%A1%E6%95%99%E8%AE%AD%E3%80%82%E7%84%B6%E5%90%8E%E5%86%99%E4%B8%80%E6%AE%B5%20Python%EF%BC%8C%E4%BB%8E%E8%BF%99%E4%B8%AA%20CSV%20%E6%B1%87%E6%80%BB%E8%83%9C%E7%8E%87%E3%80%81%E6%9C%9F%E6%9C%9B%E5%80%BC%E3%80%81%E5%B9%B3%E5%9D%87%E6%BB%91%E7%82%B9%E5%92%8C%E6%88%91%E4%BB%A3%E4%BB%B7%E6%9C%80%E9%AB%98%E7%9A%84%203%20%E4%B8%AA%E9%94%99%E8%AF%AF%E3%80%82%E8%AF%B7%E7%94%A8%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%E5%9B%9E%E7%AD%94%E3%80%82)
+
+---
+
+## 毕业规则（开始之前写下你自己的）
+
+> 只有在**至少 30 笔模拟交易**（或 2 个月）之后，模拟夏普不低于回测的一半，平均滑点低于我的成本假设，最近 2 周没有违反规则，并且仓位小到即使熔断全亏也不到我净资产的 2%，我才进入实盘。
+
+> [!TIP]
+> **喜欢吗？** 我几乎每天都在 𝕏 上分享新的免费量化 / GPT-6.3 Astra 交易资源。  
+> [![Follow @MAXdeg0](https://img.shields.io/badge/Follow-@MAXdeg0-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/intent/follow?screen_name=MAXdeg0) · 3D 数学讲解见 **[hft.md](https://hft.md)**
+
+---
+
+<div align="center">
+
+**[🗺️ 学习路线](../learning-map/README.md)** · **[🏠 首页](../../README.zh-CN.md)** · **[📈 策略](../strategies/README.md)** · **[🤖 用 GPT-6.3 Astra 做交易](README.md)**
+
+[![Follow @MAXdeg0](https://img.shields.io/badge/Follow-@MAXdeg0-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/intent/follow?screen_name=MAXdeg0) [![Star](https://img.shields.io/github/stars/maxdeg0/awesome-astra-trading?style=flat-square&label=Star&logo=github)](https://github.com/maxdeg0/awesome-astra-trading)
+
+<sub>🌐 [English](../../astra/workflows.md) · **简体中文** · [日本語](../../ja/astra/workflows.md)</sub>
+
+<sub>作者 <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · 数学讲解见 <a href="https://hft.md">hft.md</a> · 仅供学习，不构成投资建议</sub>
+
+</div>
