@@ -87,6 +87,10 @@ report(backtest(px, weights, a.cost_bps), "my idea")
 
 Or let GPT-6.3 Astra do it: open the repo and type `/backtest <your idea in one sentence>`.
 
+## Autonomous paper account
+
+[Run the local ETHUSDT simulator](PAPER.md) or [compare the strategy trials](PHASE2_STUDY.md).
+
 ## Limits (on purpose)
 
 This is a **teaching engine**: daily bars, close-to-close fills, a simple cost model, no slippage modelling by size, free Yahoo data with survivorship bias. For serious research move to the frameworks in [tools](../tools/README.md) and read [backtesting pitfalls](../backtesting/pitfalls.md).
