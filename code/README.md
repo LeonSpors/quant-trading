@@ -91,6 +91,10 @@ report(backtest(px, weights, a.cost_bps), "my idea")
 
 Or let GPT-6.3 Astra do it: open the repo and type `/backtest <your idea in one sentence>`.
 
+## Ten-account comparison
+
+[Compare maker and taker execution on live public depth and trades](LAB.md).
+
 ## Autonomous paper account
 
 [Run the local ETHUSDT simulator](PAPER.md) or [compare the strategy trials](PHASE2_STUDY.md).

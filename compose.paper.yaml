@@ -18,5 +18,24 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
+  lab:
+    build:
+      context: ./code
+      dockerfile: Lab.Dockerfile
+    ports:
+      - "127.0.0.1:8766:8766"
+    restart: unless-stopped
+    volumes:
+      - lab_ledger:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time,urllib.request; s=json.load(urllib.request.urlopen('http://127.0.0.1:8766/state',timeout=4)); assert s['connected'] and time.time()-s['updated']/1000<30 and s['updated']//900000==s.get('model_at',0)//900000 and len(s['accounts'])==10"]
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 60s
 volumes:
+  lab_ledger:
   ledger:

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategievergleich · Quant Trading</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:0 24px 40px;max-width:1380px;background:#0b1119;color:#edf2f7;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #293849}header strong{font-size:18px}header strong:before{content:'◩';color:#6be1c8;margin-right:10px}
+a,.up{color:#69e4c9}a{text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.7px}h2{font-size:17px;font-weight:600}
+small,.sub,footer,th{color:#a6b7c9;font-weight:400}small{font-size:12px;display:block}.down{color:#ff9796}.gold{color:#ffcc7c}
+.hero{margin:24px 0 18px}.tag{border:1px solid #5b4b36;color:#ffd595;font-size:11px;letter-spacing:1.2px;border-radius:5px;padding:4px 8px}
+.grid{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin:16px 0}
+section{min-width:0;background:#121d29;border:1px solid #253445;border-radius:14px;padding:18px}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}.kpi strong{display:block;font-size:25px;font-weight:550;margin-top:3px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:13px}
+th,td{padding:10px 11px}th:first-child,td:first-child{text-align:left}
+tbody tr{border-top:1px solid #233244}#pairs tr{cursor:pointer}#pairs tr:hover,#pairs tr.on{background:#1b2b3b}#pairs tr.on td:first-child{box-shadow:inset 3px 0 #6be1c8}
+.scroll{overflow:auto;margin-top:12px}.title{font-weight:550}.pair{display:inline-block;color:#98adbe;margin-right:10px}
+button,select{cursor:pointer;font:inherit;color:#c5d2df;background:#1a2939;border:1px solid #324254;padding:5px 10px;border-radius:7px}
+button.active{color:#74ecd2;border-color:#449583}button:hover{background:#293e51}
+canvas{width:100%;height:220px;display:block;margin:10px 0}
+.legend{display:flex;gap:18px;font-size:12px;flex-wrap:wrap}.blue{color:#83b7ff}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:14px 0}
+.detail div{min-width:0;overflow-wrap:anywhere}.detail b{font-weight:500;font-size:15px}
+.note{padding:11px;background:#0d1722;border-radius:8px;color:#bccbda;font-size:13px;overflow-wrap:anywhere}
+#stream{max-height:300px}#stream td:first-child{text-align:left}footer{margin-top:20px;font-size:12px}
+#books td,#books th{padding:6px 9px}.switch{gap:7px}.sub{font-size:13px}#net{font-size:12px}
+@media(max-width:870px){.grid{grid-template-columns:minmax(0,1fr)}.kpi{grid-template-columns:1fr 1fr}.kpi strong{font-size:20px}body{padding:0 12px 24px}section{padding:14px}th,td{padding:9px 7px}}
+</style>
+<header><div class="row"><strong>Quant Trading</strong><span class="tag">PAPER TRADING</span></div><div class="row"><a href="http://127.0.0.1:8765/">ETH-Einzelkonto ↗</a><span id="net">Verbinde …</span></div></header>
+<div class="hero row"><div><h1>Strategien im Vergleich</h1><p class="sub" id="start">10 unabhängige Konten · je 100 USDT</p></div><div class="sub">Tagesziel +0,20 % · Bybit Perpetuals</div></div>
+<section class="kpi" id="stats"></section>
+<div class="grid">
+<section><div class="row"><h2 id="charttitle">Nettowert</h2><div class="switch"><button data-days="1">24 Std.</button><button data-days="7">7 Tage</button><button data-days="0" class="active">Gesamt</button></div></div>
+<canvas id="chart"></canvas>
+<div class="legend"><span class="up">━ Maker</span><span class="blue">━ Taker</span><span class="gold">┄ Zielpfad</span><span class="sub">in USDT nach Kosten</span></div>
+</section>
+<section><h2 id="focus">Positionen</h2><div id="positions"></div></section>
+</div>
+<section><div class="row"><h2>Fünf Paare · zehn Konten</h2><span class="sub">Paar auswählen für Details · Δ = Maker minus Taker</span></div>
+<div class="scroll"><table><thead><tr><th>Strategie</th><th>Maker netto</th><th>Taker netto</th><th>Δ USDT</th><th>Heute M / T</th><th>Max. Rückgang M / T</th><th>Einstiege M / T</th><th>Maker offen</th></tr></thead><tbody id="pairs"></tbody></table></div></section>
+<div class="grid">
+<section><div class="row"><h2>Orderbuch · 50 Preisstufen</h2><small id="ticks"></small></div>
+<div class="scroll"><table><thead><tr><th>Markt</th><th>Menge</th><th>Geld</th><th>Brief</th><th>Menge</th><th>Spread bp</th></tr></thead><tbody id="books"></tbody></table></div></section>
+<section><h2>Maker-Test · ETH</h2><div id="probe"></div><small>Separate Messungen ohne Einfluss auf die Konten. Nur spätere öffentliche Trades zählen. Sichtbare Wartemenge und Ausführungen sind Schätzungen.</small></section>
+</div>
+<section><div class="row"><div class="row"><h2>Orderjournal</h2><a href="/journal" download>Alle Ereignisse ↓</a></div><select id="filter"><option value="all">Alle Konten</option><option value="pair">Ausgewähltes Paar</option></select></div>
+<div class="scroll" id="stream"><table><thead><tr><th>Zeit · UTC</th><th>Konto</th><th>Markt</th><th>Ereignis</th><th>Menge</th><th>Preis</th><th>Kosten</th><th>Wartezeit</th><th>Menge davor</th><th>Trade-ID</th></tr></thead><tbody id="events"></tbody></table></div></section>
+<footer>Nur Simulation · keine echten Orders · pro Konto 1 USDT angenommene monatliche Betriebskosten · Gebühren 0,020 % Maker und 0,055 % Taker · Ausstiege zum verfügbaren Orderbuch · Uhrzeiten UTC</footer>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=(x,n=2)=>Number.isFinite(x)?(Math.abs(x)<.5*10**(-n)?0:x).toLocaleString('de-DE',{minimumFractionDigits:n,maximumFractionDigits:n}):'–';
+const num=x=>Number.isFinite(x)?x.toLocaleString("de-DE",{maximumFractionDigits:7}):"–";
+const delta=(x,n=3)=>'<span class="'+(x<0?'down':'up')+'">'+(x>0?'+':'')+fmt(x,n)+'</span>';
+const pct=x=>fmt(100*x,2)+' %';
+const stamp=t=>t?new Date(t).toLocaleString("de-DE",{timeZone:"UTC",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"–";
+const esc=s=>String(s??'–').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const detail=(a,b)=>'<div><small>'+a+'</small><b>'+b+'</b></div>';
+let current,pair=0,days=0;
+function plot(){
+ if(!current)return;
+ const c=$('chart'),w=c.clientWidth,h=c.clientHeight,dpr=devicePixelRatio||1;
+ c.width=w*dpr;c.height=h*dpr;
+ const g=c.getContext("2d");g.scale(dpr,dpr);g.font='12px system-ui';
+ const s=current,t=s.accounts[0].started,u=s.updated;
+ const rows=s.series.filter(r=>!days||u-r[0]<=days*86400000).map(r=>[r[0],r[2*pair+1],r[2*pair+2]]);
+ if(!days||u-t<=days*86400000)rows.unshift([t,100,100]);
+ rows.push([u,s.accounts[pair*2].net,s.accounts[pair*2+1].net]);
+ if(u<=t)return;
+ for(const r of rows)r.push(100*1.002**((r[0]-t)/86400000));
+ let a=Infinity,b=-Infinity;
+ for(const r of rows){a=Math.min(a,...r.slice(1));b=Math.max(b,...r.slice(1))}
+ const pad=Math.max(.005,(b-a)*.1);a-=pad;b+=pad;
+ const x=k=>4+(w-76)*(k-rows[0][0])/(u-rows[0][0]||1),y=v=>9+(h-42)*(b-v)/(b-a);
+ g.fillStyle='#a6b7c9';g.strokeStyle='#2a3848';g.textAlign='right';
+ for(let i=0;i<5;i++){const v=a+(b-a)*i/4;g.beginPath();g.moveTo(4,y(v));g.lineTo(w-70,y(v));g.stroke();g.fillText(fmt(v,b-a<.1?3:2),w-1,y(v)+4)}
+ g.fillText(stamp(u),w-70,h-4);g.textAlign='left';g.fillText(stamp(rows[0][0]),4,h-4);
+ ['#69e4c9','#83b7ff','#ffcc7c'].forEach((col,i)=>{g.beginPath();g.strokeStyle=col;g.lineWidth=2;g.setLineDash(i===2?[5,4]:[]);for(const r of rows)g.lineTo(x(r[0]),y(r[i+1]));g.stroke()})
+}
+function render(){
+ const s=current,A=s.accounts,m=A[2*pair],t=A[2*pair+1];
+ const age=Date.now()-s.updated,ok=s.connected&&age<15000&&s.model_at&&Date.now()-s.model_at<1000000;
+ $('net').className=ok?'up':'down';$('net').textContent=(ok?'● Verbunden':'● Daten veraltet')+' · '+stamp(s.updated)+' UTC';
+ $('start').textContent='10 Konten à 100 USDT · seit '+stamp(m.started)+' UTC';
+ const sum=(k,parity)=>A.filter((a,i)=>i%2===parity).reduce((n,a)=>n+a[k],0);
+ $('stats').innerHTML=[['Ø Maker netto',fmt(sum('net',0)/5,3)],['Ø Taker netto',fmt(sum('net',1)/5,3)],['Maker-Einstiege',sum('entries',0)+' / '+sum('attempts',0)],['Ohne Fill / Teilfüllung',sum('misses',0)+' / '+sum('partial',0)]].map(([l,v])=>'<div><small>'+l+'</small><strong>'+v+'</strong></div>').join('');
+ $('charttitle').textContent=m.name;
+ const status={waiting:'Lade Signale',stale:'Daten fehlen',depth:'Tiefe fehlt',running:'Aktiv',halted:'Gestoppt',paused:'Pause',ready:'Start'};
+ const pos=a=>a.qty?num(a.qty)+' '+a.symbol.slice(0,-4):'Keine';
+ $('positions').innerHTML='<div class="detail">'+[m,t].map(a=>detail(a.id+' · '+(status[a.status]||'–'),pos(a))).join('')+[m,t].map(a=>detail('Einstieg / Stop',a.qty?num(a.entry)+' / '+num(a.stop):'–')).join('')+[m,t].map(a=>detail('Gebühren / Funding',fmt(a.fees,4)+' / '+fmt(a.funding,4))).join('')+[m,t].map(a=>detail('Konto / Betrieb',fmt(a.equity,3)+' / '+fmt(a.overhead,4))).join('')+'</div><div class="note">'+esc(m.detail)+(m.pending?'<br>Limit '+num(m.pending.price)+' · Rest '+num(m.pending.left)+' · davor '+num(m.pending.ahead):'')+'</div>';
+ $('pairs').innerHTML=A.filter((a,i)=>i%2===0).map((a,i)=>{const b=A[2*i+1];return '<tr data-pair="'+i+'" class="'+(i===pair?'on':'')+'"><td><button class="title">'+(i+1)+' · '+esc(a.name)+'</button></td><td class="up">'+fmt(a.net,3)+'</td><td class="blue">'+fmt(b.net,3)+'</td><td>'+delta(a.net-b.net)+'</td><td>'+pct(a.daily)+' / '+pct(b.daily)+'</td><td>'+pct(a.max_dd)+' / '+pct(b.max_dd)+'</td><td>'+a.entries+' / '+b.entries+'</td><td>'+(a.pending?num(a.pending.left)+' '+a.symbol.slice(0,-4):'–')+'</td></tr>'}).join('');
+ $('ticks').textContent=num(s.prints)+' Trades beobachtet';
+ $('books').innerHTML=Object.entries(s.books).map(([k,[b,a,q,r,ts]])=>'<tr><td>'+esc(k.slice(0,-4))+(s.updated-ts>4000?' ⚠':'')+'</td><td>'+num(q)+'</td><td class="up">'+num(b)+'</td><td class="down">'+num(a)+'</td><td>'+num(r)+'</td><td>'+fmt(10000*(a/b-1))+'</td></tr>').join('');
+ const p=s.probe,h=s.last_hit;
+ $('probe').innerHTML='<div class="detail">'+detail('Ausgeführt / Versuche',s.hits+' / '+s.trials)+detail('Aktuelles Limit',p?num(p.price):'–')+detail('Davor in ETH',p?num(p.ahead):'–')+detail('Letzter Treffer',h?stamp(h.trade.T):'–')+'</div>'+(h?'<p class="note">'+num(h.order.price)+' USDT · '+fmt((h.trade.T-h.order.opened)/1000)+' s<br>'+esc(h.trade.i)+'</p>':'');
+ $('events').innerHTML=s.events.filter(e=>$('filter').value==='all'||[m.id,t.id].includes(e.id)).map(e=>'<tr>'+[stamp(e.t),e.id,e.symbol||e.order?.symbol,e.reason,num(e.qty??e.order?.qty),num(e.price??e.order?.price),fmt(e.fee??e.amount,5),e.trade?fmt((e.t-e.order.opened)/1000,3)+" s":"–",num(e.order?.initial_ahead),e.trade?.i].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="10">Noch keine Ereignisse</td></tr>';
+ plot();
+}
+$('pairs').onclick=e=>{const r=e.target.closest('tr');if(r){pair=+r.dataset.pair;render()}};
+document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{days=+b.dataset.days;document.querySelectorAll('[data-days]').forEach(x=>x.classList.toggle('active',x===b));plot()});
+$('filter').onchange=render;window.onresize=plot;
+async function refresh(){try{const r=await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(6000)});current=await r.json();render()}catch(e){$('net').textContent='Keine Verbindung';$('net').className='down';console.error(e)}finally{setTimeout(refresh,3000)}}
+refresh()
+</script></html>
