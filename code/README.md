@@ -48,6 +48,10 @@ Then try real data (downloads from Yahoo Finance): `python code/strategies/time_
 
 [![Open in GPT-6.3 Astra](https://img.shields.io/badge/Open_in_Astra-→-0F172A?style=for-the-badge)](https://chatgpt.com/?q=Run%20every%20script%20in%20code%2Fstrategies%20with%20--synthetic%2C%20collect%20the%20full-sample%20net%20Sharpe%20and%20max%20drawdown%20of%20each%20into%20one%20table%2C%20and%20explain%20why%20results%20on%20random%20data%20should%20be%20close%20to%20zero.%20Then%20pick%20the%20script%20that%20looks%20best%20on%20random%20data%20and%20check%20whether%20that%27s%20a%20bug%20or%20chance.&repo=MAXdeg0%2Fawesome-astra-trading)
 
+## Execution study
+
+[Compare passive entries, rotation, local filtering and independent strategies](EXECUTION.md) or inspect the [flow and open interest tests](FLOW.md).
+
 ## The scripts
 
 | Script | Strategy | Guide |
