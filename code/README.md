@@ -8,6 +8,32 @@
 - ✅ runs **offline** with `--synthetic` (random data, so a good strategy should *not* look brilliant)
 - ✅ saves an equity curve with `--plot`
 
+## Bybit spot
+
+[bybit_spot.py](bybit_spot.py) reads public Bybit Global V5 data and simulates
+spot trades locally. No credentials or additional packages are needed with Python 3.11.
+Run these commands from the repository root.
+
+```sh
+python code/bybit_spot.py closes --days 365
+python code/bybit_spot.py balance
+python code/bybit_spot.py buy BTCUSDC 20 --fee-bps 25
+python code/bybit_spot.py sell BTCUSDC
+python -m unittest discover -s code -p test_bybit_spot.py
+```
+
+The CSV contains 1 to 999 consecutive completed UTC days for BTCUSDC and ETHUSDC.
+The account starts with 100 USDC and stores fills in data/paper.sqlite3 relative
+to the working directory. Use `--db data/second.sqlite3` before the command for
+a separate account. Both pairs share one cash balance.
+
+A buy spends up to the specified USDC budget including fees. A sell closes the
+entire position if it meets the minimum. The simulator rounds down to the base
+increment and rejects trades beyond the displayed best ask or bid size.
+Fees are modeled in USDC at 25 basis points per side by default. Adjust them
+for your account. Regional markets, fee currency, latency and actual fills can
+differ. The simulator has no live order route or automatic strategy.
+
 ## Setup (2 minutes)
 
 ```bash
