@@ -68,6 +68,10 @@ Then try real data (downloads from Yahoo Finance): `python code/strategies/time_
 
 Every script accepts `--tickers`, `--start`, `--end`, `--cost-bps`, `--synthetic`, `--plot`, plus its own parameters (`--help` lists them).
 
+## Futures research
+
+[Run the ETHUSDT study](FUTURES.md) with historical funding, walk-forward selection and cost stress tests.
+
 ## Write your own
 
 ```python
