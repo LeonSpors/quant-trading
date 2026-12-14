@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mission Control · 09</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: auto;
+        max-width: 1460px;
+        padding: 0 3vw 48px;
+        background: #091119;
+        color: #ebf2fa;
+        font: 14px/1.5 system-ui;
+        font-variant-numeric: tabular-nums;
+      }
+      header,
+      nav,
+      .line {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 14px;
+      }
+      header {
+        padding: 18px 0;
+        border-bottom: 1px solid #253342;
+      }
+      header strong {
+        margin-right: auto;
+        letter-spacing: 2px;
+      }
+      a,
+      button,
+      select {
+        color: #c6d9eb;
+        background: none;
+        text-decoration: none;
+        font: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+        border: 1px solid #355168;
+        border-radius: 6px;
+        padding: 5px 10px;
+        background: #132231;
+      }
+      h1 {
+        font-size: clamp(30px, 5vw, 46px);
+        margin: 14px 0;
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 8px;
+      }
+      p,
+      small,
+      th {
+        color: #9cb2c8;
+      }
+      p {
+        margin: 6px 0 12px;
+      }
+      a:hover,
+      .ok,
+      strong,
+      em {
+        color: #70e1c4;
+      }
+      em {
+        font-style: normal;
+      }
+      .warn {
+        color: #ffc07d;
+      }
+      .line {
+        justify-content: space-between;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+        gap: 12px;
+      }
+      section,
+      article {
+        background: #101d29;
+        padding: 18px;
+        border: 1px solid #253747;
+        border-radius: 12px;
+        min-width: 0;
+      }
+      section,
+      .grid {
+        margin-top: 14px;
+      }
+      article b {
+        display: block;
+        font-size: 26px;
+        margin: 5px 0;
+      }
+      article small {
+        font-size: 13px;
+      }
+      article:first-child {
+        background: linear-gradient(120deg, #143335, #10212c);
+      }
+      .wrap {
+        overflow: auto;
+      }
+      table {
+        border-collapse: collapse;
+        white-space: nowrap;
+        width: 100%;
+        text-align: right;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 10px 9px;
+        border-bottom: 1px solid #223343;
+      }
+      th {
+        font-weight: 500;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        position: sticky;
+        left: 0;
+        background: #101d29;
+      }
+      tr:hover td {
+        background: #192c3e;
+      }
+      progress {
+        width: 100%;
+        accent-color: #70e1c4;
+        height: 6px;
+      }
+      canvas {
+        width: 100%;
+        height: 220px;
+      }
+      nav {
+        margin: 4px 0 20px;
+      }
+      #status {
+        font-size: 13px;
+      }
+      details {
+        margin-top: 10px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      @media (max-width: 600px) {
+        section,
+        article {
+          padding: 12px;
+        }
+        .grid {
+          grid-template-columns: 1fr 1fr;
+          gap: 7px;
+        }
+        article b {
+          font-size: 20px;
+        }
+        header {
+          gap: 9px;
+        }
+        td:first-child,
+        th:first-child {
+          max-width: 135px;
+          white-space: normal;
+        }
+        nav {
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>QUANT / 09</strong><a href="/">Konten</a
+      ><a href="/research.html">Forschung</a
+      ><a href="/market.html">Marktdaten</a
+      ><a href="/alpha.html">Alpha-Labor</a>
+    </header>
+    <main>
+      <div class="line">
+        <h1>Mission Control</h1>
+        <span id="status">Synchronisierung …</span>
+      </div>
+      <nav>
+        <a href="#books">Portfolios</a><a href="#risk">Risiko</a
+        ><a href="#fills">Ausführung</a><a href="#history">Krisen</a
+        ><a href="#system">Datenqualität</a>
+      </nav>
+      <div class="grid" id="cards"></div>
+      <section id="books">
+        <h2>Sieben Portfolios · je 100 $</h2>
+        <p id="cost"></p>
+        <div id="port" class="wrap"></div>
+        <p id="warm"></p>
+        <details>
+          <summary>Hebelvergleich · identische Gleichgewichtung</summary>
+          <div id="lev" class="wrap"></div>
+          <p>
+            Mark Price und erste Risikostufe. Liquidation bei Unterschreitung
+            der Maintenance Margin inklusive Schließgebühr ist eine Näherung im
+            Abtastintervall.
+          </p>
+        </details>
+      </section>
+      <section id="risk">
+        <div class="line">
+          <h2>30 Tage · Risikoverteilung</h2>
+          <select aria-label="Portfolio" id="pick"></select>
+        </div>
+        <p id="gate"></p>
+        <progress id="progress" max="90" value="0"></progress>
+        <canvas id="fan" hidden></canvas>
+        <div id="odds" class="wrap"></div>
+        <p>
+          100.000 Pfade mit 5-Tage-Blöcken. Band von 5 bis 95 %, Median in Grün.
+          Zehn Verluste simulieren zehn mittlere negative Tage in Folge.
+        </p>
+        <details>
+          <summary>Überanpassung und Validierung</summary>
+          <p>
+            30 berücksichtigte Varianten · Deflated Sharpe, CSCV, korrigierter
+            Zufallstest, vier zeitlich getrennte Prüfungen mit fünf Tagen
+            Abstand und Fenster von 18, 20 und 22 Tagen. Forschungsdiagnostik
+            ohne automatische Freigabe.
+          </p>
+          <div id="guard" class="wrap"></div>
+        </details>
+      </section>
+      <section id="fills">
+        <h2>Ausführung · Phasen 6 und 7</h2>
+        <p>
+          Bereits beobachtete Fills im Vergleich. Anteil je Fill gemittelt.
+          Fehlende Historie wird separat gezählt. Preisabweichung nur auf
+          ausgeführte Mengen.
+        </p>
+        <div id="exec" class="wrap"></div>
+      </section>
+      <section id="history">
+        <div class="line">
+          <h2>Krisenarchiv · BTC/USD</h2>
+          <select id="window" aria-label="Krisenregel">
+            <option value="0">Halten</option>
+            <option value="1">Trend 18 Tage</option>
+            <option value="2">Trend 20 Tage</option>
+            <option value="3">Trend 22 Tage</option>
+          </select>
+        </div>
+        <p>
+          Coinbase Spot · Tageskerzen · 15 Basispunkte je Seite plus Betrieb ·
+          letzte 30 % separat. Fester BTC-Vergleich mit Auswahlverzerrung, keine
+          historische Orderbuchsimulation.
+        </p>
+        <div id="crises" class="wrap"></div>
+      </section>
+      <section id="system">
+        <h2>System und Datenqualität</h2>
+        <div class="wrap" id="phases"></div>
+        <p id="resources"></p>
+        <div class="wrap" id="context"></div>
+        <p>
+          Kontextdaten alle 15 Minuten, ohne Einfluss auf Signale.
+          Angebotsänderung dient als Näherung und misst keine Börsenzuflüsse.
+        </p>
+      </section>
+    </main>
+    <script>
+      const $ = (s) => document.getElementById(s),
+        fmt = (x, n = 3) =>
+          x == null
+            ? "—"
+            : x.toLocaleString("de-DE", {
+                minimumFractionDigits: n,
+                maximumFractionDigits: n,
+              }),
+        pct = (x) => (x == null ? "—" : fmt(100 * x, 2) + " %"),
+        date = (x) => new Date(x).toLocaleString("de-DE"),
+        age = (t) =>
+          t ? Math.max(0, Math.round((Date.now() - t) / 1000)) + " s" : "—";
+      function el(tag, str) {
+        const e = document.createElement(tag);
+        e.textContent = str;
+        return e;
+      }
+      function table(id, labels, rows) {
+        const t = el("table", "");
+        for (const [i, row] of [labels.split("|"), ...rows].entries()) {
+          const tr = t.insertRow();
+          for (const v of row) tr.append(el(i ? "td" : "th", v));
+        }
+        $(id).replaceChildren(t);
+      }
+      function plot(r) {
+        const c = $("fan");
+        c.hidden = !r?.fan;
+        if (c.hidden) return;
+        c.width = c.clientWidth * 2;
+        c.height = 440;
+        const g = c.getContext("2d"),
+          lo = Math.min(...r.fan.flat(), 1),
+          hi = Math.max(...r.fan.flat(), 1.0618);
+        const y = (v) => 400 - (360 * (v - lo)) / (hi - lo),
+          x = (i) => (i * (c.width - 140)) / 30 + 10;
+        function path(arr, color) {
+          g.beginPath();
+          arr.forEach((v, i) => g.lineTo(x(i), y(v)));
+          g.strokeStyle = color;
+          g.lineWidth = 4;
+          g.stroke();
+        }
+        path(r.fan[0], "#377c94");
+        r.fan[2]
+          .slice()
+          .reverse()
+          .forEach((v, i) => g.lineTo(x(30 - i), y(v)));
+        g.fillStyle = "#214456";
+        g.fill();
+        path(r.fan[1], "#70e1c4");
+        g.setLineDash([8, 6]);
+        path(Array(31).fill(1.0618), "#ffc07d");
+        g.fillStyle = "white";
+        g.font = "23px system-ui";
+        for (const v of [hi, lo]) g.fillText(pct(v - 1), x(30) + 6, y(v));
+      }
+      let latest;
+      function render(d) {
+        latest = d;
+        const stale = Date.now() - d.updated > 20000;
+        $("status").className = stale || d.gap ? "warn" : "ok";
+        $("status").textContent =
+          "PAPER  /  " +
+          (stale ? "Veraltet" : d.gap ? "Datenlücke" : "Aktiv") +
+          " · " +
+          date(d.updated);
+        const a = d.books[0],
+          f = d.feed;
+        $("cards").replaceChildren();
+        for (const [k, v, h] of [
+          ["Nettoziel · 30 Tage", pct(d.goal), "106,18 $ bei 100 $ Start"],
+          [
+            "Gleichgewicht · 30 T",
+            pct(a.month),
+            d.complete + " volle UTC-Tage",
+          ],
+          [
+            "Marktdaten",
+            f.quotes + " / " + f.symbols,
+            "Feed-Latenz " + (f.lag ?? "—") + " ms",
+          ],
+          [
+            "Phase 8",
+            d.phases[2]
+              ? Date.now() < d.phases[2].unlock
+                ? "Versiegelt"
+                : "Frist beendet"
+              : "Offline",
+            d.phases[2] ? date(d.phases[2].unlock) : "—",
+          ],
+        ]) {
+          const box = el("article", "");
+          box.append(el("small", k), el("b", v), el("small", h));
+          $("cards").append(box);
+        }
+        $("cost").textContent =
+          "Seit " +
+          date(d.start) +
+          " · USD inklusive Funding, Gebühren, Spread, 1 bp Slippage und " +
+          fmt(d.monthly) +
+          " $ Betrieb pro 30 Tage je Konto (" +
+          (d.estimated ? "geschätzt" : "konfiguriert") +
+          ").";
+        function books(id, rows) {
+          table(
+            id,
+            "Variante|Stand $|Netto 30 T|Brutto Δ|Gebühren|Funding|Ausführung|Betrieb|Max. DD|Margin|MM + Exit|Fills|Ausgelassen|Liquidiert",
+            rows.map((b) => [
+              b.name,
+              fmt(b.net),
+              pct(b.month),
+              fmt(b.gross),
+              fmt(b.fees),
+              fmt(b.funding),
+              fmt(b.slip),
+              fmt(b.cost),
+              pct(b.dd),
+              fmt(b.margin),
+              fmt(b.mm),
+              b.fills,
+              b.skips,
+              b.liquidated ? "Ja" : "Nein",
+            ]),
+          );
+        }
+        books("port", d.books.slice(0, 7));
+        books("lev", d.books.slice(7));
+        $("warm").textContent =
+          "Risikoparität, Volatilität, Korrelation und Kelly ab 48 vollen Stunden · " +
+          d.hoursReady +
+          " h erfasst. Zu kleine Zuteilungen bleiben in Cash.";
+        if (!$("pick").options.length)
+          d.books.forEach((b) => $("pick").add(el("option", b.name)));
+        const r = d.stats[$("pick").selectedIndex];
+        plot(r);
+        $("progress").value = d.complete;
+        $("gate").textContent = r?.fan
+          ? "Simulation · kein Renditeversprechen"
+          : d.complete < 90
+            ? "Noch " +
+              (90 - d.complete) +
+              " vollständige Tagesrenditen bis zur ersten Simulation."
+            : "Zu wenig aktive Tage, Variation oder zusammenhängende Blöcke.";
+        table(
+          "odds",
+          "Portfolio|Ziel erreicht|Verlust|≤ 50 $ im Pfad|Max. DD P95|10 Verluste",
+          d.stats.map((v, i) => [
+            d.books[i].name,
+            ...[v.goal, v.loss, v.half, v.dd, v.ten].map(pct),
+          ]),
+        );
+        table(
+          "guard",
+          "Variante|Status|DSR|PBO|p korr.|Prüfungen|Stabil|Holdout",
+          d.stats.map((v, i) => [
+            d.books[i].name,
+            v.status,
+            pct(v.dsr),
+            pct(v.pbo),
+            pct(v.adjusted),
+            v.cv ?? "—",
+            v.stable == null ? "—" : v.stable ? "Ja" : "Nein",
+            pct(v.holdout),
+          ]),
+        );
+        table(
+          "exec",
+          "Szenario|Geprüft|Füllanteil|Teilfills|Datenlücken|Abweichung $|Gebühren $",
+          d.execution.map((x) => [
+            x.name,
+            x.n,
+            pct(x.n ? x.filled / x.n : null),
+            x.partial,
+            x.missing,
+            fmt(x.slip, 5),
+            fmt(x.fees, 5),
+          ]),
+        );
+        table(
+          "crises",
+          "Monat|Brutto|Netto|Max. DD|Holdout brutto|Holdout netto",
+          Object.entries(d.crises).map(([m, rows]) => {
+            const x = rows[$("window").selectedIndex];
+            return [
+              m,
+              ...[x.gross, x.net, x.dd, x.holdGross, x.holdNet].map(pct),
+            ];
+          }),
+        );
+        table(
+          "phases",
+          "Phase|Status|Umfang|Datenalter",
+          d.phases.map((v, i) => [
+            6 + i,
+            !v
+              ? "Offline"
+              : v.online === false || Date.now() - v.updated > 30000
+                ? "Veraltet"
+                : v.regime || v.phase,
+            v?.count ?? v?.markets ?? "—",
+            age(v?.updated),
+          ]),
+        );
+        $("resources").textContent =
+          f.contracts +
+          " Kontrakte · " +
+          d.gaps +
+          " Unterbrechungen · " +
+          fmt(d.storage / 1e6, 1) +
+          " MB Archiv · " +
+          fmt(d.free / 1e9, 1) +
+          " GB frei · " +
+          fmt(d.cpu, 1) +
+          " CPU-Sekunden seit Neustart";
+        table(
+          "context",
+          "Quelle|Letzter Wert|Abrufalter|Messungen|Fehler",
+          Object.entries(d.context).map(([k, v]) => [
+            k,
+            v.value,
+            age(v.t),
+            v.samples,
+            v.errors,
+          ]),
+        );
+      }
+      $("window").onchange = $("pick").onchange = () => render(latest);
+      async function poll() {
+        try {
+          const response = await fetch("/mission", { cache: "no-store" });
+          render(await response.json());
+        } catch {
+          $("status").textContent = "Daten derzeit nicht verfügbar";
+          $("status").className = "warn";
+        } finally {
+          setTimeout(poll, 5000);
+        }
+      }
+      poll();
+    </script>
+  </body>
+</html>

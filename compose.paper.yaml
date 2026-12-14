@@ -82,7 +82,32 @@ services:
       timeout: 6s
       retries: 3
       start_period: 60s
+  mission:
+    build:
+      context: ./code
+      dockerfile: Mission.Dockerfile
+    environment:
+      MONTHLY_USD: ${MISSION_MONTHLY_USD:-}
+    ports:
+      - "127.0.0.1:8769:8769"
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+    volumes:
+      - mission_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time,urllib.request; s=json.load(urllib.request.urlopen('http://127.0.0.1:8769/mission',timeout=4)); assert time.time()-s['updated']/1000<20"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
 volumes:
+  mission_data:
   alpha_data:
   market_data:
   lab_ledger:

@@ -15,6 +15,10 @@ services:
     ports: !reset []
     labels:
       traefik.enable: "false"
+  mission:
+    ports: !reset []
+    labels:
+      traefik.enable: "false"
   gateway:
     build: ./gateway
     environment:
