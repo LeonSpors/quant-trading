@@ -1,7 +1,6 @@
 """Bounded daily search on completed public bars. No execution credentials."""
 
 import math
-from concurrent.futures import ThreadPoolExecutor
 from statistics import mean, stdev
 
 from lab_engine import Lab, initial
@@ -34,16 +33,16 @@ def history(symbol, end):
     start = end - (TEST + TRAIN) * DAY
     rates = {}
     cursor = end
-    while cursor > start:
+    while cursor >= start - interval:
         batch = request("funding/history", symbol, endTime=cursor, limit=200)
         if not batch or int(batch[-1]["fundingRateTimestamp"]) > cursor:
             raise ValueError("Funding unavailable")
         for r in batch:
             t = int(r["fundingRateTimestamp"])
-            if start < t <= end:
+            if start - interval <= t <= end:
                 rates[t] = float(r["fundingRate"])
         cursor = int(batch[-1]["fundingRateTimestamp"]) - 1
-    if set(rates) != set(range(start + interval, end + 1, interval)) or not all(
+    if set(rates) != set(range(start - interval, end + 1, interval)) or not all(
         map(math.isfinite, rates.values())
     ):
         raise ValueError("Incomplete funding data")
@@ -178,52 +177,3 @@ def replay(data, signals, start, end, stress=False):
         "slippage": slip,
         "overhead": a["overhead"],
     }
-
-
-def search(end, active):
-    with ThreadPoolExecutor(4) as pool:
-        rows = list(pool.map(lambda s: history(s, end), SYMBOLS))
-    data = {
-        "start": end - (TRAIN + TEST) * DAY,
-        "bars": {s: r[0] for s, r in zip(SYMBOLS, rows)},
-        "specs": {s: r[1] for s, r in zip(SYMBOLS, rows)},
-    }
-    stats = [
-        {
-            s: features([r[3] for r in bars[i : i + WARM]])
-            for s, bars in data["bars"].items()
-        }
-        for i in range(0, (TRAIN + TEST) * 6, 6)
-    ]
-
-    def test(rule):
-        signals = [signal(rule, row) for row in stats]
-        return {
-            "rule": rule,
-            "train": replay(data, signals, 0, TRAIN),
-            "signals": signals,
-        }
-
-    candidates = [test(r) for r in variants(end // DAY) if r != active]
-
-    def score(row):
-        tr = row["train"]
-        return (tr["entries"] >= 15, tr["net"] - tr["dd"])
-
-    # Refine the training winner before opening the test window.
-    winner = max(candidates, key=score)["rule"]
-    for delta in (-6, 6):
-        for width in (0.5, 0.8, 1.2):
-            rule = dict(winner, length=winner["length"] + delta, width=width)
-            if rule != active:
-                candidates.append(test(rule))
-    candidates.sort(key=score, reverse=True)
-    incumbent = test(active)
-    for row in [incumbent, *candidates]:
-        signals = row.pop("signals")
-        row.update(
-            full=replay(data, signals, 0, TRAIN + TEST),
-            test=replay(data, signals, TRAIN, TRAIN + TEST),
-            stress=replay(data, signals, TRAIN, TRAIN + TEST, True),
-        )
-    return {"end": end, "incumbent": incumbent, "candidates": candidates}

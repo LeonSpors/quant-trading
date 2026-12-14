@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+import evolution
 import lab_daily
 from lab_book import Book, match
 from lab_engine import Lab, initial
@@ -163,6 +164,7 @@ def dashboard(path):
 
 
 def run_stream(db, pool):
+    flow = evolution.Flow()
     books = {s: Book() for s in SYMBOLS}
     lab, state = db.lab, db.state
     future = model = None
@@ -215,6 +217,7 @@ def run_stream(db, pool):
                     ):
                         continue
                     state["prints"] += 1
+                    flow.add(sym, trade)
                     lab.prints(trade)
                     if state.get("probe") and sym == "ETHUSDT":
                         probe = state["probe"]
@@ -279,8 +282,12 @@ def run_stream(db, pool):
             if state["probe"] and now >= state["probe"]["expires"]:
                 state["probe"] = None
             halt = db.path.with_suffix(".halt").exists()
-            if model and model.get("checked") != now // 60000:
-                lab_daily.adapt(db, model, now, halt)
+            if (
+                model
+                and model["at"] // QUARTER == now // QUARTER
+                and model.get("checked") != now // 60000
+            ):
+                evolution.adapt(db, model, now, halt, flow, books)
                 model["checked"] = now // 60000
             lab.tick(now, books, model, halt)
             if lab.events or mono - last_save > 3:
