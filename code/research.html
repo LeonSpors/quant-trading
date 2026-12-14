@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forschung · Quant Trading</title>
+<style>
+*{box-sizing:border-box}body{background:#0b111a;color:#ecf2fa;font:15px/1.5 system-ui;margin:auto;max-width:1180px;padding:0 4% 5rem}header,section{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #293849}a,.up,strong{color:#6be1c8;text-decoration:none}.down{color:#ff998b}
+h1{font-size:clamp(26px,4vw,36px);margin:32px 0 0;letter-spacing:-.03em}h2{font-size:19px;margin:26px 0 12px}
+p,small,th{color:#a7b8cc}p{margin:8px 0 14px}select,article,.scroll{background:#111c29;border:1px solid #293b4e;border-radius:12px;color:inherit}select{padding:9px}
+article{flex:1;min-width:190px;padding:16px}b{display:block;font-size:23px;margin-top:3px;font-variant-numeric:tabular-nums}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px 14px;text-align:right;border-bottom:1px solid #233244}td:first-child,th:first-child{text-align:left}th{font-size:13px;font-weight:500}tr:last-child td{border:0}tbody tr:hover{background:#192838}#decision{border-left:3px solid #e6ba71;padding:6px 12px;color:#edce9b}
+</style></head>
+<body><header><a href="/">← Quant Trading</a><small id="status">Lade Konten …</small></header>
+<h1>Forschung &amp; Tagesberichte</h1>
+<p>Paper Trading · 10 Konten mit je 100 USDT Startkapital · Tagesziel 0,2 % netto</p>
+<section><article>Aktive Regel · Paar 1<b id="active"></b></article><article>Tests seit Start<b id="runs"></b></article><article>Zieltreffer · volle Tage<b id="hits"></b></article></section>
+<section><h2>Konten nach Nettorendite</h2><select id="date" aria-label="Berichtstag"></select></section>
+<p id="coverage"></p><div id="ranking"></div>
+<h2>Maker gegenüber Taker</h2><div id="pairs"></div>
+<p>Positive Differenzen sprechen für Maker. Verpasste Ausführungen und unterschiedliche Positionsverläufe beeinflussen das Ergebnis.</p>
+<h2>Strategieauswahl · Paar 1</h2><p id="decision"></p><p id="detail"></p>
+<div id="study"></div>
+<p>Sortiert nach Trainingsergebnis abzüglich maximalem Rückgang, ab 15 Einstiegen bevorzugt. Nur der Trainingssieger kann wechseln. Der Test umfasst die letzten 45 der 135 Tage. Die Tagesrate ist geometrisch, der Stresstest verdoppelt die Ausführungskosten.</p>
+<p>Vierstundenkerzen, simulierte Taker-Ausführung, Funding und 1 USDT monatlich je Konto. Überlappende Testfenster sind keine unabhängigen Nachweise. Die vier Vergleichspaare bleiben unverändert.</p>
+<a href="/research">Daten als JSON ↗</a>
+<script>
+const el=id=>document.getElementById(id), write=(id,v)=>el(id).textContent=v
+const fmt=(n,d=3)=>n==null?'–':n.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d})
+const pct=n=>n==null?'–':fmt(n*100)+' %', date=d=>new Date(d*86400000).toISOString().slice(0,10)
+let data
+function table(id,headers,rows,colors){
+ const box=document.createElement('div'), t=document.createElement('table')
+ box.className='scroll';box.append(t)
+ const head=t.createTHead().insertRow()
+ for(const label of headers){const th=document.createElement('th');th.textContent=label;head.append(th)}
+ const body=t.createTBody()
+ for(const row of rows){
+  const tr=body.insertRow()
+  row.forEach((v,i)=>{const cell=tr.insertCell();cell.textContent=v
+   if(colors.includes(i)&&v!='–')cell.className=v.startsWith('-')?'down':'up'})
+ }
+ el(id).replaceChildren(box)
+}
+function account(){
+ const r=data.days.find(d=>String(d.day)===el('date').value)||data.today
+ write('coverage',r.minutes+' / 1.440 Minuten · '+(r.complete?r.hits+' von 10 im Ziel':'Teilzeitraum oder Datenlücke · zählt nicht für die Auswahl')+' · Beträge in USDT')
+ table('ranking',['Konto','Netto','Tagesrendite','Abstand zum Ziel','Max. Rückgang','Gebühren','Funding','Fills','Limits'],r.ranking.map(a=>[a.id,fmt(a.net),pct(a.daily),pct(a.daily==null?null:a.daily-data.target),pct(a.dd),fmt(a.fees,4),fmt(a.funding,4),a.fills,a.limits]),[2,3])
+ table('pairs',['Paar','Differenz in Prozentpunkten','Gesparte Gebühren (USDT)'],r.pairs.map(p=>[p.pair+'M − '+p.pair+'T',fmt(p.edge==null?null:p.edge*100),fmt(p.saving,4)]),[1,2])
+}
+el('date').onchange=account
+function render(d){
+ data=d
+ write('status',(!d.connected||Date.now()-d.updated>30000?'Daten veraltet · ':'')+'Stand '+new Date(d.updated).toLocaleString('de-DE'))
+ const select=el('date'), old=select.value
+ select.replaceChildren(new Option('Heute · UTC',''),...d.days.map(r=>new Option(date(r.day)+' UTC',r.day)))
+ select.value=old;account()
+ const full=d.days.filter(r=>r.complete)
+ write('hits',full.reduce((n,r)=>n+r.hits,0)+' / '+full.length*10)
+ write('active',d.active.kind+' · '+d.active.length/6+' Tage')
+ write('runs',d.trials+' in '+d.runs+' Läufen')
+ const s=d.study
+ if(!s){write('decision','Erster Lauf ausstehend');return}
+ write('decision',s.end/86400000!==d.today.day?'Heutiger Lauf ausstehend':s.blocked.length?'Kein Wechsel · '+s.blocked.join(' · '):d.changed>=s.end?'Wechsel verbucht · wirksam beim nächsten Tagessignal':'Freigegeben · wartet auf zwei freie Konten')
+ write('detail','Daten bis '+date(s.end/86400000-1)+' UTC · '+s.candidates.length+' Varianten · Parameter je Regel in Tagen, Schwelle und Stop-Faktor')
+ table('study',['Regel','90 T netto','45 T brutto','45 T netto','Täglich netto','Einstiege im Test','Stress netto','135 T brutto','135 T netto','Max. Rückgang (135 T)'],[s.incumbent,...s.candidates].map((x,i)=>{
+ const r=x.rule
+ return [(i?'#'+i:'Referenz')+' · '+r.kind+' '+r.length/6+' T / '+fmt(r.threshold*100,0)+' % / '+fmt(r.width,1),pct(x.train.net),pct(x.test.gross),pct(x.test.net),pct(x.test.daily),x.test.entries,pct(x.stress.net),pct(x.full.gross),pct(x.full.net),pct(x.full.dd)]
+ }),[4])
+}
+async function load(){
+ try{const response=await fetch('/research');render(await response.json())}
+ catch{write('status','Keine aktuellen Daten verfügbar')}
+}
+load();setInterval(load,30000)
+</script></body></html>
