@@ -42,11 +42,15 @@ tr:focus-visible {
   outline: 2px solid #818cf8;
   outline-offset: 2px;
 }
+#root {
+  --sidebar-width: 212px;
+  padding-left: var(--sidebar-width);
+}
 aside {
   background: #0d0d10;
   position: fixed;
   inset: 0 auto 0 0;
-  width: 212px;
+  width: var(--sidebar-width);
   border-right: 1px solid var(--border);
   padding: 24px 14px;
   display: flex;
@@ -107,7 +111,8 @@ aside form {
   padding-top: 15px;
 }
 main {
-  margin-left: 212px;
+  box-sizing: content-box;
+  margin-inline: auto;
   padding: 26px clamp(20px, 3vw, 54px) 50px;
   max-width: 1800px;
   display: grid;
@@ -424,12 +429,13 @@ progress {
   }
 }
 @media (max-width: 1080px) {
+  #root {
+    --sidebar-width: 175px;
+  }
   aside {
-    width: 175px;
     padding: 18px 8px;
   }
   main {
-    margin-left: 175px;
     padding: 22px 18px;
   }
   .metrics {
@@ -446,11 +452,13 @@ progress {
   }
 }
 @media (max-width: 920px) {
+  #root {
+    --sidebar-width: 0px;
+  }
   aside {
     display: none;
   }
   main {
-    margin: 0;
     padding: 18px 16px calc(88px + env(safe-area-inset-bottom));
     gap: 13px;
   }
