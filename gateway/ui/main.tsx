@@ -58,6 +58,7 @@ const pages = [
   "Profitability",
   "Intelligence",
   "Discovery",
+  "Smart Money",
 ];
 const icons = [
   LayoutDashboard,
@@ -72,6 +73,7 @@ const icons = [
   ChartColumnIncreasing,
   Lightbulb,
   Radio,
+  TrendingDown,
 ];
 const paths = [
   "overview",
@@ -86,6 +88,7 @@ const paths = [
   "profitability",
   "intelligence",
   "discovery",
+  "smart-money",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -140,6 +143,7 @@ const keys = [
   "/profit",
   "/intelligence",
   "/discovery",
+  "/smart",
 ];
 function useFeed() {
   const [data, set] = useState<any>({}),
@@ -710,6 +714,13 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 12)
+    return (
+      <SmartMoney
+        data={data["/smart"]}
+        budget={data["/intelligence"]?.budget}
+      />
+    );
   if (page === 11)
     return (
       <Discovery
@@ -1368,6 +1379,7 @@ function Dashboard({ page, tab, data }) {
                   "Profitability",
                   "Intelligence",
                   "Discovery",
+                  "Smart Money",
                 ][i],
                 !x
                   ? "Offline"
@@ -1483,7 +1495,7 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{[0, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+        <nav>{[0, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1510,7 +1522,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 11, 9, 10].map(link)}
+        {[0, 12, 11, 9].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1518,7 +1530,7 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{[0, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+          <nav>{[0, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         </Modal>
       )}
     </>
@@ -2476,6 +2488,559 @@ function Discovery({ data: d, budget }) {
               <span style={{ whiteSpace: "normal" }}>{r.rule}</span>,
             ])}
           />
+        </>
+      )}
+    </>
+  );
+}
+
+function SmartMoney({ data: d, budget }) {
+  const [tab, set] = useState("Übersicht"),
+    [stage, show] = useState(""),
+    [selected, pick] = useState(""),
+    [filter, narrow] = useState("Alle"),
+    [delay, lag] = useState(0);
+  if (!d) return <section className="empty">Daten ausstehend</section>;
+  const period = d.periods.find((p) => p.name === stage) || d.periods.at(-1),
+    rows = period.rows;
+  const who = (x) => x?.slice(0, 8) || "—";
+  const review = d.reviews.filter(
+    (r) => r.stamp >= period.start && r.stamp < period.end,
+  );
+  const api = review.some((v) => v.receipt?.usd == null)
+    ? null
+    : review.reduce((n, r) => n + r.receipt.usd / 1e6, 0);
+  const books = rows.map((r) => r.delays[0].book);
+  const closed = books.reduce((n, b) => n + b.closed, 0);
+  const net =
+    api == null || books.some((b) => b.missing)
+      ? null
+      : books.reduce((n, b) => n + b.balance - 100, 0) - api;
+  const trader = d.traders.find((x) => x.id === selected) || d.traders[0];
+  const list = d.traders.filter(
+    (v) =>
+      filter === "Alle" ||
+      (filter === "Rangliste" ? v.rank : v.grade === filter),
+  );
+  const see = (x) => {
+    pick(x.id);
+    set("Profil");
+  };
+  const label = (v, n = 4) =>
+    v == null ? (
+      "—"
+    ) : (
+      <span className={v > 0 ? "up" : v < 0 ? "down" : ""}>{cash(v, n)}</span>
+    );
+  const settings = (
+    <Facts
+      obj={{
+        Start: date(d.start),
+        Blindtest: date(d.cut),
+        Freigabe: date(d.unlock),
+        Versuche: 60,
+        Kapital: "100 USDC je Konto",
+        Einsatz: "Max. 50 USDC",
+        Ausführung: "Bybit EU · Spot · USDC",
+        Haltedauer: "60 min",
+        Kontrolle: "Zufällige andere Kaufadresse der letzten Minute",
+        Gebühren: "0,1 % je Seite + Buch und 1 bp",
+        Betrieb: "12 $ je Jahr und Konto",
+        Forschung: "Wochenkosten gleichmäßig auf zwölf Konten",
+        Referenz: "Kursänderung ab Quellpreis bis zum simulierten Ausstieg",
+        Prüfung: "Tagesvorzeichen · zweiseitig · Bonferroni × 60",
+        Unterbrechungen: d.interruptions,
+        Protokoll: d.sha,
+      }}
+    />
+  );
+  const sources = (
+    <section>
+      <h2>Datenquellen</h2>
+      <Facts
+        obj={{
+          "Hyperliquid · Trades": date(d.sources.trades),
+          "Trader-Stream": date(d.sources.users),
+          "Letztes Profil": date(d.sources.profile),
+          "Bybit EU": date(d.sources.spot),
+          "Frische Bücher": d.coins.join(" · ") || "—",
+          "GMX · Arbitrum": date(d.sources.gmx),
+          Discovery: date(d.sources.context),
+          "dYdX · MegaVault": date(d.sources.dydx),
+          "Vault Equity": cash(Number(d.vault?.equity)),
+          Fehler: d.errors,
+        }}
+      />
+    </section>
+  );
+  const hidden = (
+    <section className="empty">Blindtest bis {date(d.unlock)}</section>
+  );
+  const delayPicker = (
+    <select
+      aria-label="Verzögerung"
+      value={delay}
+      onChange={(e) => lag(+e.target.value)}
+    >
+      {d.delays.map((n, i) => (
+        <option key={i} value={i}>
+          {n} s
+        </option>
+      ))}
+    </select>
+  );
+  const comparison = (
+    <Grid
+      title="Paper-Vergleich · 1 s"
+      info={settings}
+      limit={12}
+      labels="Strategie|Signale|Paare|Netto|Kontrolle|Ø Vorteil|Lücken"
+      rows={rowsOf(rows, (r) => {
+        const x = r.delays[0];
+        return [
+          r.name,
+          r.count,
+          x.n,
+          label(x.book.balance - 100),
+          label(x.control.balance - 100),
+          label(x.edge),
+          x.book.missing + x.control.missing,
+        ];
+      })}
+    />
+  );
+  return (
+    <>
+      <div className="profit-head smart">
+        <Tabs
+          items={[
+            "Übersicht",
+            "Trader",
+            "Profil",
+            "Live-Feed",
+            "Konsens",
+            "Whales",
+            "Kopierbarkeit",
+            "Strategien",
+            "Forschung",
+          ]}
+          value={tab}
+          set={set}
+        />
+        <select
+          aria-label="Stichprobe"
+          value={period.name}
+          onChange={(e) => show(e.target.value)}
+        >
+          {d.periods.map((p) => (
+            <option key={p.name}>{p.name}</option>
+          ))}
+        </select>
+      </div>
+      <Metrics
+        items={[
+          ["Adressen", num(d.wallets, 0), Wallet],
+          ["Profile", d.profiles, Layers],
+          ["Qualifiziert", d.ranked, Target],
+          [
+            d.sealed ? "Blindtest bis" : "Quellen",
+            d.sealed
+              ? date(d.unlock)
+              : d.gap
+                ? "Datenlücke"
+                : d.coins.length + " / 8 Bücher",
+            Radio,
+          ],
+        ]}
+      />
+      {tab === "Übersicht" && (
+        <>
+          <Metrics
+            items={[
+              ["Paper-Kapital", cash(1200)],
+              ["Abschlüsse", closed],
+              ["Forschung", cash(api, 4)],
+              ["Realisiert nach Kosten", net == null ? "Offen" : label(net)],
+            ]}
+          />
+          {comparison}
+          {!!d.open?.length && period === d.periods.at(-1) && (
+            <Grid
+              title="Offene Positionen · 1 s"
+              labels="Strategie|Konto|Markt|Einstieg|Menge|Zeit"
+              rows={rowsOf(d.open, (x) => [
+                rows[x.i].name,
+                x.leg ? "Kontrolle" : "Signal",
+                x.coin,
+                cash(x.price, 5),
+                num(x.qty, 6),
+                clock(x.entry),
+              ])}
+            />
+          )}
+          <Grid
+            title="Letzte Signale"
+            labels="Strategie|Markt|Quelle|Preis|Kontrollmarkt|Zeit"
+            rows={rowsOf(period.recent, (r) => [
+              rows[r.i].name,
+              r.source.coin,
+              who(r.source.id),
+              cash(r.source.price, 4),
+              r.control.coin,
+              date(r.t),
+            ])}
+          />
+          {sources}
+        </>
+      )}
+      {tab === "Trader" &&
+        (d.sealed ? (
+          hidden
+        ) : (
+          <Grid
+            title="Trader-Ranking"
+            tools={
+              <select
+                aria-label="Traderfilter"
+                value={filter}
+                onChange={(e) => narrow(e.target.value)}
+              >
+                {["Alle", "Rangliste", "Plus", "Minus", "Beobachtung"].map(
+                  (k) => (
+                    <option key={k}>{k}</option>
+                  ),
+                )}
+              </select>
+            }
+            labels="Profil|Rang|Score|7 d|30 d|DD¹|Fills · Tage|Status"
+            info={
+              <Facts
+                obj={{
+                  "DD¹":
+                    "Größter Rückgang der Tages-PnL relativ zum medianen Kontowert",
+                  Zeiträume: "Stichproben · Perpetuals in USD",
+                  Auswahl:
+                    "Bis zu 100 Profile · ähnliche Verläufe zusammengefasst",
+                }}
+              />
+            }
+            rows={list.map((r) => ({
+              raw: r,
+              order: [
+                r.id,
+                r.rank,
+                r.score,
+                r.periods["7"],
+                r.periods["30"],
+                r.dd,
+                r.span,
+                r.grade,
+              ],
+              cells: [
+                <span
+                  className="smart-link"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    see(r);
+                  }}
+                >
+                  {who(r.id)}
+                </span>,
+                r.rank || "—",
+                num(r.score, 1),
+                label(r.periods["7"], 2),
+                label(r.periods["30"], 2),
+                pct(r.dd),
+                num(r.span, 1),
+                r.grade,
+              ],
+              extra: <Button onClick={() => see(r)}>Profil ansehen</Button>,
+            }))}
+          />
+        ))}
+      {tab === "Profil" &&
+        (d.sealed ? (
+          hidden
+        ) : !trader ? (
+          <section className="empty">Erstes Profil ausstehend</section>
+        ) : (
+          <>
+            <section>
+              <div className="head">
+                <h2>Kontowert · USD</h2>
+                <select
+                  aria-label="Trader"
+                  value={trader.id}
+                  onChange={(e) => pick(e.target.value)}
+                >
+                  {d.traders.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {who(r.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {trader.series.length > 1 && (
+                <Chart
+                  identity={"wallet" + trader.id}
+                  lines={[{ points: points(trader.series, (r) => r[1]) }]}
+                />
+              )}
+              <Facts
+                obj={{
+                  Score: trader.score,
+                  Stand: date(trader.stamp),
+                  Kapital: cash(trader.capital),
+                  "Hebel effektiv": num(trader.leverage),
+                  "Haltedauer · h": num(trader.hold),
+                  "DD-Schätzung": pct(trader.dd),
+                  "Profit Factor": num(trader.factor),
+                  "Ø Gewinn / Ø Verlust": num(trader.ratio),
+                  Liquidationen: trader.liquidations,
+                  Nachkäufe: trader.adds,
+                  "Davon im Verlust": trader.lossAdds,
+                  "Historie begrenzt": trader.limited,
+                  "Fill-Spanne · Tage": num(trader.span, 2),
+                  "Brutto · Stichprobe": cash(trader.gross),
+                  Gebühren: cash(trader.fees),
+                  Funding: cash(trader.funding),
+                  "Netto · Stichprobe": cash(trader.net),
+                  Einzahlungen: cash(trader.deposits),
+                  Auszahlungen: cash(trader.withdrawals),
+                  Buchungen: trader.transfers,
+                }}
+              />
+            </section>
+            <Metrics
+              items={[7, 30, 90, 180].map((k) => [
+                "PnL ≈ " + k + " d",
+                label(trader.periods[k], 2),
+              ])}
+            />
+            <Grid
+              title={"Positionen · " + date(trader.asof)}
+              labels="Markt|Menge|Einstieg|Hebel|Margin|Offen|Liquidation"
+              rows={rowsOf(trader.positions, (x) => [
+                x.coin,
+                num(x.size, 5),
+                cash(x.price, 4),
+                x.leverage,
+                cash(x.margin),
+                label(x.unreal, 2),
+                cash(x.liquidation, 4),
+              ])}
+            />
+            <Grid
+              title="Ausführungen"
+              labels="Markt|Aktion|Menge|Preis|Brutto|Gebühr|Zeit"
+              rows={rowsOf(trader.recent, (x) => [
+                x.coin,
+                x.side,
+                num(x.size, 5),
+                cash(x.price, 4),
+                label(x.pnl),
+                cash(x.fee, 4),
+                date(x.t),
+              ])}
+            />
+            <section>
+              <h2>Bewertung</h2>
+              <Facts
+                obj={Object.fromEntries(
+                  [
+                    "Risikoadjustiert / 20",
+                    "Drawdown / 20",
+                    "Kopierbarkeit / 20",
+                    "Stabilität / 15",
+                    "Risiko / 10",
+                    "Datenqualität / 10",
+                    "Gebühren / 5",
+                  ].map((k, i) => [k, num(trader.parts[i], 1)]),
+                )}
+              />
+            </section>
+          </>
+        ))}
+      {(tab === "Live-Feed" || tab === "Whales") &&
+        (d.sealed ? (
+          hidden
+        ) : (
+          <Grid
+            title={
+              tab === "Whales"
+                ? "Transaktionen ab 100.000 $"
+                : "Bestätigte Positionsänderungen"
+            }
+            labels="Markt|Profil|Aktion|Volumen|Preis|Zeit"
+            rows={rowsOf(tab === "Whales" ? d.whales : d.events, (x) => [
+              x.coin,
+              who(x.id),
+              x.action || x.side,
+              cash(x.usd, 0),
+              cash(x.price, 4),
+              clock(x.time),
+            ])}
+          />
+        ))}
+      {tab === "Konsens" && (
+        <Grid
+          title="Long-Positionen"
+          labels="Markt|Top 5|Top 10|Top 50|GMX · Netto 5 min"
+          rows={rowsOf(d.votes, (x) => [
+            x.coin,
+            ...x.votes.map((v, i) => {
+              const n = [5, 10, 50][i];
+              return d.ranked < n ? (
+                "—"
+              ) : (
+                <span className="smart-vote">
+                  <progress value={v} max={n} />
+                  {v} / {n}
+                </span>
+              );
+            }),
+            label(x.gmx, 0),
+          ])}
+        />
+      )}
+      {tab === "Kopierbarkeit" && (
+        <>
+          <Grid
+            title="Ø Vorteil je Paar · USD"
+            info={settings}
+            labels="Strategie|1 s|5 s|15 s|60 s|300 s"
+            limit={12}
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              ...r.delays.map((x) => label(x.edge, 5)),
+            ])}
+          />
+          <Grid
+            title="Verzögerung"
+            tools={delayPicker}
+            labels="Strategie|Paare|Ø ab Quelle|Ø Preisabweichung|Referenz|Tage|p korr."
+            limit={12}
+            rows={rowsOf(rows, (r) => {
+              const x = r.delays[delay];
+              return [
+                r.name,
+                x.n,
+                x.lag == null ? "—" : num(x.lag / 1000, 2) + " s",
+                pct(x.basis, 3),
+                pct(x.ref, 3),
+                x.days,
+                num(x.p, 5),
+              ];
+            })}
+          />
+        </>
+      )}
+      {tab === "Strategien" && (
+        <>
+          {comparison}
+          <Grid
+            title="Hauptkonten"
+            labels="Strategie|Trades|Brutto|Gebühren|Slippage|Betrieb|Stand|DD"
+            limit={12}
+            rows={rowsOf(rows, (r) => {
+              const b = r.delays[0].book;
+              return [
+                r.name,
+                b.closed,
+                cash(b.gross, 4),
+                cash(b.fees, 4),
+                cash(b.slip, 4),
+                cash(b.ops, 4),
+                cash(b.balance, 4),
+                pct(b.dd),
+              ];
+            })}
+          />
+          <Grid
+            title="Kontrollkonten"
+            labels="Strategie|Trades|Brutto|Gebühren|Slippage|Betrieb|Stand|DD"
+            limit={12}
+            rows={rowsOf(rows, (r) => {
+              const b = r.delays[0].control;
+              return [
+                r.name,
+                b.closed,
+                cash(b.gross, 4),
+                cash(b.fees, 4),
+                cash(b.slip, 4),
+                cash(b.ops, 4),
+                cash(b.balance, 4),
+                pct(b.dd),
+              ];
+            })}
+          />
+          <Grid
+            title="30-Tage-Ziel · 6,18 %"
+            labels="Strategie|Laufzeit|Netto inkl. Forschung|Rendite|Differenz"
+            limit={12}
+            rows={rowsOf(rows, (r) => {
+              const b = r.delays[0].book,
+                v =
+                  api == null || b.missing ? null : b.balance - 100 - api / 12;
+              return [
+                r.name,
+                num((period.end - period.start) / 86400000, 2) + " d",
+                label(v),
+                v == null ? "—" : pct(v / 100, 3),
+                v == null || period.name === "Gesamt" ? "—" : cash(v - 6.18, 3),
+              ];
+            })}
+          />
+        </>
+      )}
+      {tab === "Forschung" && (
+        <>
+          <section>
+            <h2>Versuchsplan</h2>
+            {settings}
+          </section>
+          <Grid
+            title="Hypothesen"
+            labels="Strategie|Auslöser|Signale"
+            limit={12}
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              <span style={{ whiteSpace: "normal" }}>{r.rule}</span>,
+              r.count,
+            ])}
+          />
+          <section>
+            <h2>Wochenprüfung</h2>
+            <Facts
+              obj={{
+                Beginn: date(d.start + 86400000),
+                Ende: date(d.cut),
+                Prüfungen: d.reviews.length,
+                "Budget frei": eur(budget?.remaining),
+                "Grenze inkl. Reservierungen": "4,50 €",
+              }}
+            />
+          </section>
+          {d.reviews.map((v) => (
+            <section key={v.stamp}>
+              <div className="head">
+                <h2>{v.receipt?.result?.title || "Prüfung"}</h2>
+                <span>
+                  {date(v.stamp)} · {eur(v.receipt?.charged, 4)}
+                </span>
+              </div>
+              <p>
+                {v.receipt?.result?.analysis ||
+                  v.receipt?.status ||
+                  "Ausstehend"}
+              </p>
+              <details>
+                <summary>Prüfauftrag</summary>
+                {v.question}
+              </details>
+            </section>
+          ))}
+          {sources}
         </>
       )}
     </>

@@ -35,11 +35,13 @@ STREAMS = (
     "/profit",
     "/intelligence",
     "/discovery",
+    "/smart",
 )
 COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/smart": ("smart", 8773, "/smart"),
     "/discovery": ("discovery", 8772, "/discovery"),
     "/intelligence": ("intelligence", 8771, "/intelligence"),
     "/profit": ("profit", 8770, "/profit"),
@@ -70,7 +72,9 @@ def fetch(path):
     if path in PAGES:
         return send_from_directory(DIST, "index.html")
     host, port, target = ROUTES[path]
-    conn = HTTPConnection(host, port, timeout=2 if path == "/discovery" else 10)
+    conn = HTTPConnection(
+        host, port, timeout=2 if path in ("/discovery", "/smart") else 10
+    )
     try:
         conn.request("GET", target)
         upstream = conn.getresponse()
@@ -93,6 +97,9 @@ def research_request(path, body=None):
         if path in ("/review", "/receipt")
         else ("intelligence", 8771)
     )
+    if path in ("/smart/review", "/smart/receipt"):
+        target = ("smart", 8773)
+        path = path.removeprefix("/smart")
     conn = HTTPConnection(*target, timeout=100 if path == "/ask" else 5)
     try:
         conn.request(
@@ -106,7 +113,8 @@ def research_request(path, body=None):
         conn.close()
 
 
-def review_once(call=research_request):
+def review_once(call=research_request, smart=False):
+    prefix = "/smart" if smart else ""
     snapshot = call("/intelligence")
     b = snapshot["budget"]
     if (
@@ -115,11 +123,14 @@ def review_once(call=research_request):
         or b["spent"] + b["held"] >= 4500000
     ):
         return
-    plan = call("/review", {})
+    plan = call(prefix + "/review", {})
     if not plan:
         return
     question = plan["question"]
-    if not question.startswith("Discovery ") or len(question) > 400:
+    if (
+        not question.startswith("Smart Money " if smart else "Discovery ")
+        or len(question) > 400
+    ):
         return
     response = call("/ask", {"question": question})
     record = next(
@@ -127,7 +138,7 @@ def review_once(call=research_request):
         response,
     )
     call(
-        "/receipt",
+        prefix + "/receipt",
         {
             "week": plan["week"],
             "receipt": {
@@ -142,6 +153,8 @@ def review_loop():
         time.sleep(900)
         try:
             review_once()
+            if os.environ.get("SMART_REVIEW") == "1":
+                review_once(smart=True)
         except (
             HTTPException,
             OSError,

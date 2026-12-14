@@ -803,3 +803,45 @@ aside {
     display: none;
   }
 }
+
+.smart .tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.smart-link {
+  font: inherit;
+  color: #999fff;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.smart-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.smart-vote progress {
+  width: 52px;
+  height: 7px;
+  accent-color: #9298ff;
+}
+@media (max-width: 850px) {
+  .smart .tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .smart .tabs button {
+    font-size: clamp(11px, 3vw, 13px);
+    padding: 4px 1px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .bottom a:nth-child(2) {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+  }
+}
