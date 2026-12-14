@@ -624,3 +624,106 @@ progress {
     font-size: 19px;
   }
 }
+aside {
+  overflow-y: auto;
+}
+.profit-head,
+.goal > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.profit-head > span,
+.profit-head > .tabs:last-child {
+  margin-left: auto;
+}
+.profit-head span,
+.profit-pair .head span,
+.goal strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.profit-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.cascade {
+  display: grid;
+  grid-template-columns: 92px 1fr 90px;
+  gap: 12px;
+  align-items: center;
+  min-height: 34px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cascade > div {
+  position: relative;
+  height: 15px;
+  background: #1a1a1e;
+  border-radius: 3px;
+}
+.cascade i,
+.cascade b {
+  position: absolute;
+  height: 100%;
+  border-radius: 3px;
+}
+.cascade i {
+  width: 1px;
+  background: #777780;
+}
+.cascade b {
+  background: #9097ff;
+}
+.cascade strong {
+  font:
+    13px "Geist Mono Variable",
+    monospace;
+  text-align: right;
+  color: #eee;
+}
+.cascade:last-child {
+  border-top: 1px solid var(--border);
+  margin-top: 5px;
+  padding-top: 5px;
+}
+.funnel {
+  min-height: 40px;
+  grid-template-columns: 92px 1fr 50px;
+}
+.goal progress {
+  width: auto;
+  flex: 1;
+  accent-color: #818cf8;
+}
+@media (max-width: 1050px) {
+  .profit-pair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 550px) {
+  .profit-head > span,
+  .profit-head > .tabs:last-child {
+    margin-left: 0;
+  }
+  .profit-head {
+    gap: 7px;
+  }
+  .profit-head select {
+    flex: auto;
+    max-width: 100%;
+  }
+  .cascade {
+    grid-template-columns: 77px 1fr 72px;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .cascade strong {
+    font-size: 12px;
+  }
+  .bottom a:nth-child(2) {
+    font-size: 10px;
+  }
+}
