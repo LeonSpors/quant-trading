@@ -1,0 +1,1502 @@
+import React, { useEffect, useRef, useState, useMemo } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  createChart,
+  AreaSeries,
+  LineSeries,
+  ColorType,
+  LineStyle,
+  TickMarkType,
+} from "lightweight-charts";
+import {
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
+import {
+  LayoutDashboard,
+  Wallet,
+  Layers,
+  Activity,
+  FlaskConical,
+  ArrowLeftRight,
+  ShieldCheck,
+  Server,
+  Settings,
+  LogOut,
+  ChevronDown,
+  Info,
+  X,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowDownUp,
+  ChartNoAxesCombined,
+  Download,
+  Radio,
+  Target,
+  TrendingDown,
+  MoreHorizontal,
+  Search,
+} from "lucide-react";
+import { Button } from "./button";
+import "@fontsource-variable/geist/index.css";
+import "@fontsource-variable/geist-mono/index.css";
+import "./style.css";
+
+const pages = [
+  "Übersicht",
+  "Portfolios",
+  "Strategien",
+  "Märkte",
+  "Forschung",
+  "Ausführung",
+  "Risiko",
+  "System",
+  "Einstellungen",
+];
+const icons = [
+  LayoutDashboard,
+  Wallet,
+  Layers,
+  Activity,
+  FlaskConical,
+  ArrowLeftRight,
+  ShieldCheck,
+  Server,
+  Settings,
+];
+const paths = [
+  "overview",
+  "portfolios",
+  "strategies",
+  "markets",
+  "research",
+  "execution",
+  "risk",
+  "system",
+  "settings",
+];
+const aliases = {
+  "/mission.html": "portfolios",
+  "/market.html": "markets",
+  "/alpha.html": "research/Alpha",
+  "/research.html": "research",
+  "/single": "strategies/Einzelkonto",
+};
+const route = () =>
+  decodeURIComponent(
+    location.hash.slice(1) || aliases[location.pathname] || "overview",
+  ).split("/");
+const cash = (x, n = 2) => (Number.isFinite(x) ? num(x, n) + " $" : "—");
+const num = (x, n = 2) =>
+  Number.isFinite(x)
+    ? x.toLocaleString("de-DE", {
+        minimumFractionDigits: n,
+        maximumFractionDigits: n,
+      })
+    : "—";
+const pct = (x, n = 2) => (Number.isFinite(x) ? num(x * 100, n) + " %" : "—");
+const signed = (x) =>
+  Number.isFinite(x) ? (
+    <span className={x > 0 ? "up" : x < 0 ? "down" : ""}>
+      {x > 0 ? "+" : ""}
+      {pct(x)}
+    </span>
+  ) : (
+    "—"
+  );
+const date = (t) =>
+  t
+    ? new Date(t).toLocaleString("de-DE", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
+    : "—";
+const clock = (t) => new Date(t).toLocaleTimeString("de-DE");
+const average = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
+const coin = (s) => s?.replace(/USDT$/, "") || "—";
+const keys = [
+  "/state",
+  "/market",
+  "/mission",
+  "/alpha",
+  "/research",
+  "/single/state",
+];
+function useFeed() {
+  const [data, set] = useState<any>({}),
+    [live, status] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      ws: WebSocket,
+      timer,
+      watch,
+      connected = false;
+    function accept(k, v) {
+      if (!stopped) set((prev) => ({ ...prev, [k]: v }));
+    }
+    async function fallback() {
+      await Promise.all(
+        keys.map(async (k) => {
+          try {
+            const r = await fetch(k);
+            if (r.redirected) {
+              location.replace("/login");
+              return;
+            }
+            if (!connected && r.ok) accept(k, await r.json());
+          } catch {}
+        }),
+      );
+    }
+    function open() {
+      if (stopped) return;
+      ws = new WebSocket(
+        "wss://" +
+          location.host +
+          "/stream" +
+          ("DecompressionStream" in window ? "?gzip=1" : ""),
+      );
+      ws.onmessage = async (e) => {
+        const raw =
+          typeof e.data === "string"
+            ? e.data
+            : await new Response(
+                e.data.stream().pipeThrough(new DecompressionStream("gzip")),
+              ).text();
+        if (stopped || e.target !== ws) return;
+        const [key, v] = JSON.parse(raw);
+        connected = true;
+        accept(key, v);
+        status(true);
+        clearTimeout(watch);
+        watch = setTimeout(() => ws.close(), 25000);
+      };
+      ws.onclose = (e) => {
+        clearTimeout(watch);
+        if (stopped) return;
+        connected = false;
+        status(false);
+        if (e.code === 1008) {
+          location.replace("/login");
+          return;
+        }
+        fallback();
+        timer = setTimeout(open, 8000);
+      };
+    }
+    open();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(watch);
+      ws.close();
+    };
+  }, []);
+  return { data, live };
+}
+function Spark({ values }) {
+  const low = Math.min(...values),
+    high = Math.max(...values);
+  return (
+    <svg width="86" height="28" viewBox="0 0 86 28" aria-label="Verlauf">
+      <polyline
+        fill="none"
+        stroke={values.at(-1) >= values[0] ? "#34d399" : "#fb7185"}
+        strokeWidth="1.5"
+        points={values
+          .map((v, i) =>
+            [
+              (i * 85) / Math.max(values.length - 1, 1),
+              25 - (21 * (v - low)) / (high - low || 1),
+            ].join(","),
+          )
+          .join(" ")}
+      />
+    </svg>
+  );
+}
+function Chart({
+  lines,
+  identity,
+  fan = false,
+}: {
+  lines: any[];
+  identity: string;
+  fan?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null),
+    api = useRef<any>(null);
+  useEffect(() => {
+    const time = (t) =>
+      fan
+        ? "Tag " + (t / 86400 - 1)
+        : new Date(t * 1000).toLocaleString("de-DE", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+    const chart = createChart(box.current!, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: "transparent" },
+        textColor: "#9999a8",
+        fontFamily: "Geist Mono Variable",
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { visible: false },
+        horzLines: { color: "#242429", style: LineStyle.Dashed },
+      },
+      rightPriceScale: {
+        borderVisible: false,
+        scaleMargins: { top: 0.14, bottom: 0.1 },
+      },
+      timeScale: {
+        borderVisible: false,
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (t: any, k) =>
+          fan
+            ? time(t)
+            : k <= TickMarkType.DayOfMonth
+              ? time(t).slice(0, 6)
+              : clock(t * 1000).slice(0, 5),
+      },
+      localization: { locale: "de-DE", timeFormatter: time },
+      handleScroll: { vertTouchDrag: false, mouseWheel: false },
+      handleScale: { mouseWheel: false },
+    });
+    const series = lines.map((l, i) => {
+      const opts = {
+        priceFormat: { type: "price" as const, precision: 3, minMove: 0.001 },
+        priceLineVisible: false,
+        lastValueVisible: !i,
+      };
+      return i
+        ? chart.addSeries(LineSeries, {
+            ...opts,
+            color: l.color,
+            lineWidth: 2,
+            lineStyle: LineStyle.Dashed,
+          })
+        : chart.addSeries(AreaSeries, {
+            ...opts,
+            lineColor: "#9298ff",
+            topColor: "#737aff55",
+            bottomColor: "#737aff00",
+            lineWidth: 2,
+          });
+    });
+    api.current = { chart, series, init: false };
+    return () => chart.remove();
+  }, [identity]);
+  useEffect(() => {
+    const a = api.current;
+    lines.forEach((l, i) => a.series[i]?.setData(l.points));
+    if (!a.init && lines[0]?.points.length) {
+      a.chart.timeScale().fitContent();
+      a.init = true;
+    }
+  }, [lines, identity]);
+  return <div ref={box} className="plot" />;
+}
+const points = (rows, fn) =>
+  Array.from(
+    new Map(
+      rows.map((r) => [Math.floor(r[0] / 1000), fn(r)] as [number, number]),
+    ).entries(),
+  ).map(([time, value]) => ({ time, value }));
+function Performance({ lab, fixed = -1, single = false }) {
+  const [idx, choose] = useState(fixed),
+    [compare, second] = useState(-2),
+    [range, period] = useState(0);
+  const rows = useMemo(() => {
+    let r = single ? lab.series.map((x) => [x.t, x.net]) : lab.series;
+    const last = single
+      ? [lab.updated, lab.net]
+      : [lab.updated, ...lab.accounts.map((x) => x.net)];
+    return [...r, last].filter(
+      (x) => !range || x[0] >= last[0] - range * 86400000,
+    );
+  }, [lab, range]);
+  const accounts = single ? [] : lab.accounts;
+  const option = accounts.map((x, i) => (
+    <option key={i} value={i}>
+      {x.id} · {x.name}
+    </option>
+  ));
+  const lines = [idx, compare]
+    .filter((i) => i >= -1)
+    .map((i) => ({
+      points: points(rows, (r) => (i < 0 ? average(r.slice(1)) : r[i + 1])),
+      color: "#2dd4bf",
+    }));
+  return (
+    <section>
+      <div className="head">
+        <h2>Performance · USD</h2>
+        <div className="tabs">
+          {[1, 7, 30, 0].map((v) => (
+            <button
+              key={v}
+              className={range === v ? "on" : ""}
+              onClick={() => period(v)}
+            >
+              {v ? v + "T" : "Alle"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!single && (
+        <div className="selectors">
+          <select
+            aria-label="Konto"
+            value={idx}
+            onChange={(e) => choose(+e.target.value)}
+          >
+            <option value="-1">Ø 10 Konten</option>
+            {option}
+          </select>
+          <select
+            aria-label="Vergleich"
+            value={compare}
+            onChange={(e) => second(+e.target.value)}
+          >
+            <option value="-2">+ Vergleich</option>
+            <option value="-1">Ø 10 Konten</option>
+            {option}
+          </select>
+        </div>
+      )}
+      <Chart lines={lines} identity={[idx, compare, range].join("/")} />
+    </section>
+  );
+}
+function Facts({ obj }) {
+  return (
+    <div className="facts">
+      {Object.entries(obj ?? {}).map(([k, x]: any) =>
+        x == null || k === "series" ? null : typeof x === "object" ? (
+          <details key={k}>
+            <summary>
+              {k} · {Object.keys(x).length}
+            </summary>
+            <Facts obj={x} />
+          </details>
+        ) : (
+          <div key={k}>
+            <span>{k}</span>
+            <b>
+              {typeof x === "boolean"
+                ? x
+                  ? "Ja"
+                  : "Nein"
+                : typeof x === "number"
+                  ? x > 1e12
+                    ? date(x)
+                    : Number(x.toFixed(7)).toLocaleString("de-DE", {
+                        maximumFractionDigits: 7,
+                      })
+                  : String(x)}
+            </b>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+function Modal({ title, children, close }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="inside">
+        <div className="head">
+          <h2>{title}</h2>
+          <Button size="icon" aria-label="Schließen" onClick={close}>
+            <X size={19} />
+          </Button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function Grid({
+  title,
+  labels,
+  rows,
+  limit = 10,
+  tools = null,
+  info = null,
+}: any) {
+  const [sort, setSort] = useState([]),
+    [count, more] = useState(limit),
+    [item, select] = useState<any>(null);
+  const columns = useMemo(
+    () =>
+      labels.split("|").map((header, i) => ({
+        header,
+        id: String(i),
+        accessorFn: (r) => r.order?.[i] ?? r.cells[i],
+        enableSorting:
+          typeof (rows[0]?.order?.[i] ?? rows[0]?.cells[i]) !== "object",
+      })),
+    [labels, rows.length],
+  );
+  const table = useReactTable<any>({
+    data: rows,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    state: { sorting: sort },
+    onSortingChange: setSort,
+  });
+  const shown = table.getRowModel().rows.slice(0, count);
+  return (
+    <section>
+      <div className="head">
+        <h2>
+          {title}
+          {info && (
+            <button
+              aria-label="Details"
+              onClick={() => select({ title, extra: info })}
+            >
+              <Info size={15} />
+            </button>
+          )}
+        </h2>
+        {tools}
+      </div>
+      {shown.length ? (
+        <>
+          <div className="desk">
+            <table>
+              <thead>
+                <tr>
+                  {table.getFlatHeaders().map((h) => (
+                    <th key={h.id}>
+                      <button onClick={h.column.getToggleSortingHandler()}>
+                        {String(h.column.columnDef.header)}
+                        {h.column.getIsSorted() ? (
+                          h.column.getIsSorted() === "asc" ? (
+                            " ↑"
+                          ) : (
+                            " ↓"
+                          )
+                        ) : h.column.getCanSort() ? (
+                          <ArrowDownUp size={11} />
+                        ) : null}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map(({ original: r, id }) => (
+                  <tr
+                    key={id}
+                    onClick={() => select(r)}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") select(r);
+                    }}
+                  >
+                    {r.cells.map((c, i) => (
+                      <td key={i}>{c}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mobile">
+            <select
+              aria-label="Sortierung"
+              value={sort[0]?.id ?? ""}
+              onChange={(e) =>
+                setSort(
+                  e.target.value ? [{ id: e.target.value, desc: true }] : [],
+                )
+              }
+            >
+              <option value="">Sortierung</option>
+              {table
+                .getAllColumns()
+                .filter((c) => c.getCanSort())
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {String(c.columnDef.header)}
+                  </option>
+                ))}
+            </select>
+            {sort.length > 0 && (
+              <button
+                aria-label="Reihenfolge"
+                onClick={() => setSort([{ ...sort[0], desc: !sort[0].desc }])}
+              >
+                <ArrowDownUp size={16} />
+              </button>
+            )}
+            {shown.map(({ original: r, id }) => (
+              <button className="row" key={id} onClick={() => select(r)}>
+                <div>
+                  <b>{r.cells[0]}</b>
+                  <strong>{r.cells[1]}</strong>
+                </div>
+                <div>
+                  {r.cells.slice(2).map((c, i) => (
+                    <span key={i}>
+                      {React.isValidElement(c) && c.type === Spark
+                        ? ""
+                        : labels.split("|")[i + 2] + " "}
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="empty">Keine Daten</div>
+      )}
+      {count < rows.length && (
+        <Button className="more" onClick={() => more(count + 20)}>
+          Mehr anzeigen <ChevronDown size={16} />
+        </Button>
+      )}
+      {item && (
+        <Modal title={item.title || title} close={() => select(null)}>
+          {item.extra}
+          <Facts obj={item.raw} />
+        </Modal>
+      )}
+    </section>
+  );
+}
+function Metrics({ items }) {
+  return (
+    <div className="metrics">
+      {items.map(([name, value, Icon], i) => (
+        <article key={i}>
+          <div>
+            {Icon && <Icon size={16} />}
+            {name}
+          </div>
+          <b>{value}</b>
+        </article>
+      ))}
+    </div>
+  );
+}
+function Tabs({ items, value, set }) {
+  return (
+    <div className="tabs">
+      {items.map((x) => (
+        <button
+          className={x === value ? "on" : ""}
+          key={x}
+          onClick={() => set(x)}
+        >
+          {x}
+        </button>
+      ))}
+    </div>
+  );
+}
+const rowsOf = (list, fn) =>
+  list?.map((raw, i) => ({ raw, cells: fn(raw, i) })) ?? [];
+const entries = (o) =>
+  Object.entries(o || {}).map(([name, v]: any) => ({ name, ...v }));
+
+function Dashboard({ page, tab, data }) {
+  const lab = data["/state"],
+    market = data["/market"],
+    m = market?.state,
+    a = data["/alpha"],
+    d = data["/mission"],
+    r = data["/research"],
+    single = data["/single/state"];
+  const [horizon, chooseHorizon] = useState(300);
+  const [query, filter] = useState(""),
+    [month, windowIndex] = useState(0),
+    [choice, setChoice] = useState(0);
+  const tabs = (items) => (
+    <Tabs
+      items={items}
+      value={tab || items[0]}
+      set={(v) => (location.hash = paths[page] + "/" + v)}
+    />
+  );
+  const waiting = <section className="empty">Daten ausstehend</section>;
+  const fills = [...(lab?.events || []), ...(m?.events || [])]
+    .filter((x) => x.fee != null)
+    .sort((a, b) => b.t - a.t);
+  const fillRows = fills.map((raw) => {
+    const q = raw.qty ?? raw.q,
+      p = raw.price ?? raw.px;
+    return {
+      raw,
+      title: raw.symbol,
+      order: [raw.symbol, p, q, raw.t],
+      cells: [
+        <span className="pair">
+          <i className={q > 0 ? "buy" : "sell"}>
+            {q > 0 ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+          </i>
+          {coin(raw.symbol)}
+        </span>,
+        cash(p, p < 1 ? 6 : 3),
+        q,
+        clock(raw.t),
+      ],
+    };
+  });
+  const strategyRows = lab?.accounts
+    .map((x, i) => ({
+      raw: x,
+      title: x.name,
+      order: [x.name, x.net, x.max_dd, x.entries, null],
+      cells: [
+        <span className="name">
+          {x.name}
+          <small>
+            {x.id} · {x.style}
+          </small>
+        </span>,
+        signed(x.net / 100 - 1),
+        pct(x.max_dd),
+        x.entries,
+        <Spark values={lab.series.slice(-90).map((r) => r[i + 1])} />,
+      ],
+      extra: <Performance lab={lab} fixed={i} />,
+    }))
+    .sort((a, b) => b.raw.net - a.raw.net);
+  const ranking = (
+    <Grid
+      title="Strategien"
+      labels="Konto|Netto|Max. DD|Einstiege|Verlauf"
+      rows={strategyRows}
+      limit={page ? 10 : 5}
+    />
+  );
+  if (page === 0) {
+    if (!lab) return waiting;
+    const complete =
+      a?.accounts?.filter(
+        (x) => x.name.startsWith("6/") && Number.isFinite(x.return),
+      ) || [];
+    const achieved =
+      complete.length === lab.accounts.length && d?.goal
+        ? average(complete.map((x) => x.return)) / d.goal
+        : null;
+    const net = average(lab.accounts.map((x) => x.net)),
+      dd = average(lab.accounts.map((x) => x.dd));
+    return (
+      <>
+        <Metrics
+          items={[
+            ["Ø Kontostand", cash(net), Wallet],
+            ["Ø Netto seit Start", signed(net / 100 - 1), ChartNoAxesCombined],
+            ["Ø Drawdown", pct(dd), TrendingDown],
+            [
+              achieved === null ? "Ziel · 30 Tage" : "Zielerreichung · 30 Tage",
+              pct(achieved ?? d?.goal),
+              Target,
+            ],
+          ]}
+        />
+        <Performance lab={lab} />
+        <div className="split">
+          {ranking}
+          <Grid
+            title="Letzte Fills"
+            labels="Markt|Preis|Menge|Zeit"
+            rows={fillRows}
+            limit={5}
+          />
+        </div>
+      </>
+    );
+  }
+  if (page === 1) {
+    if (!d) return waiting;
+    const list = tab === "Hebel" ? d.books.slice(7) : d.books.slice(0, 7);
+    return (
+      <>
+        {tabs(["Portfolios", "Hebel"])}
+        <Grid
+          title={tab || "Portfolios"}
+          info={
+            <Facts
+              obj={{
+                Start: date(d.start),
+                Kapital: "100 USD",
+                Rebalancing: "Signalwechsel · Regimewechsel · stündlich",
+                Aufwärmzeit: "48 volle Stunden",
+                Stunden: d.hoursReady,
+                Slippage: "1 bp",
+                Taker: "5,5 bp",
+                Betrieb: cash(d.monthly, 3),
+              }}
+            />
+          }
+          labels="Variante|Stand|Netto 30T|Max. DD|Fills|Status"
+          rows={list.map((x, i) => ({
+            raw: x,
+            title: x.name,
+            order: [x.name, x.net, x.month, x.dd, x.fills],
+            cells: [
+              x.name,
+              cash(x.net, 3),
+              signed(x.month),
+              pct(x.dd),
+              x.fills,
+              x.liquidated
+                ? "Liquidiert"
+                : tab !== "Hebel" &&
+                    [1, 2, 3, 6].includes(i) &&
+                    d.hoursReady < 48
+                  ? "Lernt"
+                  : "Aktiv",
+            ],
+            extra: (
+              <Facts
+                obj={{
+                  Brutto: cash(x.gross, 4),
+                  Gebühren: cash(x.fees, 4),
+                  Funding: cash(x.funding, 4),
+                  Ausführung: cash(x.slip, 4),
+                  Betrieb: cash(x.cost, 4),
+                  Margin: cash(x.margin),
+                  Ausgelassen: x.skips,
+                }}
+              />
+            ),
+          }))}
+        />
+        <Grid
+          title="Kosten · USD"
+          labels="Variante|Gebühren|Funding|Ausführung|Betrieb"
+          rows={rowsOf(list, (x) => [
+            x.name,
+            ...[x.fees, x.funding, x.slip, x.cost].map((v) => num(v, 4)),
+          ])}
+        />
+      </>
+    );
+  }
+  if (page === 2)
+    return (
+      <>
+        {tabs(["Konten", "Orderbuch", "Einzelkonto"])}
+        {tab === "Einzelkonto" ? (
+          single ? (
+            <>
+              <Metrics
+                items={[
+                  ["Stand", cash(single.net)],
+                  ["Kurs", cash(single.price)],
+                  ["Hebel", single.leverage + "×"],
+                  ["Drawdown", pct(single.drawdown)],
+                ]}
+              />
+              <Performance lab={single} single />
+              <section>
+                <h2>{single.strategy}</h2>
+                <Facts obj={single} />
+              </section>
+            </>
+          ) : (
+            waiting
+          )
+        ) : tab === "Orderbuch" ? (
+          m ? (
+            <>
+              <Grid
+                title="Orderbuchstrategien"
+                labels="Name|Netto|Max. DD|Trades|Treffer|Status"
+                rows={m.accounts.map((x) => ({
+                  raw: x,
+                  title: x.name,
+                  order: [x.name, x.net, x.max_dd, x.closed, x.wins / x.closed],
+                  cells: [
+                    x.name,
+                    signed(x.net / 100 - 1),
+                    pct(x.max_dd),
+                    x.closed,
+                    pct(x.wins / x.closed),
+                    x.status,
+                  ],
+                  extra: (
+                    <Facts
+                      obj={{
+                        Signal: m.picks[x.id],
+                        Verlauf: m.history
+                          .filter((y) => y.account === x.id)
+                          .reverse(),
+                      }}
+                    />
+                  ),
+                }))}
+              />
+              <Grid
+                title="Abgeschlossene Trades"
+                labels="Markt|Ergebnis|Konto|Zeit"
+                rows={rowsOf([...m.history].reverse(), (x) => [
+                  x.symbol,
+                  cash(x.pnl, 5),
+                  m.accounts[x.account]?.name,
+                  date(x.t),
+                ])}
+              />
+            </>
+          ) : (
+            waiting
+          )
+        ) : lab ? (
+          <>
+            {ranking}
+            <Grid
+              title="Positionen"
+              labels="Konto|Markt|Menge|Einstieg|Stopp"
+              rows={rowsOf(
+                lab.accounts.filter((x) => x.qty),
+                (x) => [
+                  x.id,
+                  x.symbol,
+                  x.qty,
+                  cash(x.entry, 5),
+                  cash(x.stop, 5),
+                ],
+              )}
+            />
+          </>
+        ) : (
+          waiting
+        )}
+      </>
+    );
+  if (page === 3)
+    return market ? (
+      <>
+        <Grid
+          title="Perpetuals"
+          tools={
+            <label className="search">
+              <Search size={16} />
+              <input
+                aria-label="Markt suchen"
+                placeholder="Suchen"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+            </label>
+          }
+          labels="Markt|Preis|Änderung|Spread|Funding|Tiefe|Orderflow"
+          limit={40}
+          rows={market.radar
+            .filter((x) => x.symbol.includes(query.trim().toUpperCase()))
+            .map((x) => ({
+              raw: x,
+              title: x.symbol,
+              order: [
+                x.symbol,
+                x.mid,
+                x.change,
+                x.spread,
+                x.rate,
+                x.depth,
+                x.flow,
+              ],
+              cells: [
+                x.symbol,
+                cash(x.mid, x.mid < 1 ? 6 : 3),
+                signed(x.change),
+                pct(x.spread, 4),
+                pct(x.rate, 4),
+                cash(x.depth, 0),
+                num(x.flow, 3),
+              ],
+            }))}
+        />
+        <Grid
+          title="Kontext"
+          labels="Quelle|Wert|Messungen|Fehler|Abruf"
+          rows={rowsOf(entries(d?.context), (x) => [
+            x.name,
+            x.value,
+            x.samples,
+            x.errors,
+            date(x.t),
+          ])}
+        />
+      </>
+    ) : (
+      waiting
+    );
+  if (page === 4) {
+    const alpha = tab === "Alpha";
+    return (
+      <>
+        {tabs(["Kandidaten", "Tagesbilanz", "Alpha", "Krisen"])}
+        {alpha ? (
+          a ? (
+            <>
+              <Metrics
+                items={[
+                  ["Signale", a.events],
+                  ["Offen", a.pending],
+                  ["Status", a.phase],
+                  ["Freigabe", date(a.unlock)],
+                ]}
+              />
+              {Object.entries(a.results || {}).map(([stage, v]: any) => (
+                <Grid
+                  key={stage}
+                  title={"Alpha · " + stage}
+                  labels="Signal · s|Ø Netto|Ø Brutto|Stress|Treffer|Anzahl"
+                  info={
+                    <Facts
+                      obj={{
+                        Gruppen: v.groups,
+                        Ausstiege: v.exits,
+                        Modelle: v.models,
+                        Training: a.training,
+                      }}
+                    />
+                  }
+                  tools={
+                    <select
+                      aria-label="Horizont"
+                      value={horizon}
+                      onChange={(e) => chooseHorizon(+e.target.value)}
+                    >
+                      {[5, 30, 60, 300, 900].map((n) => (
+                        <option key={n} value={n}>
+                          {n} s
+                        </option>
+                      ))}
+                    </select>
+                  }
+                  rows={entries(v.signals)
+                    .filter((x) => x.name.endsWith("|" + horizon))
+                    .map((x) => ({
+                      raw: x,
+                      order: [
+                        x.name,
+                        x.net / x.n,
+                        x.gross / x.n,
+                        x.stress / x.n,
+                        x.wins / x.n,
+                        x.n,
+                      ],
+                      cells: [
+                        x.name.replace("|", " · "),
+                        signed(x.net / x.n),
+                        pct(x.gross / x.n),
+                        pct(x.stress / x.n),
+                        pct(x.wins / x.n),
+                        x.n,
+                      ],
+                    }))}
+                />
+              ))}
+              {Object.entries(a.results || {}).map(([stage, v]: any) => (
+                <React.Fragment key={stage}>
+                  <Grid
+                    title={"Bedingungen · " + stage}
+                    labels="Gruppe|Netto|Treffer|Stress|Anzahl"
+                    rows={rowsOf(entries(v.groups), (x) => [
+                      x.name,
+                      signed(x.net / x.n),
+                      pct(x.wins / x.n),
+                      pct(x.stress / x.n),
+                      x.n,
+                    ])}
+                  />
+                  <Grid
+                    title={"Ausstiege · " + stage}
+                    labels="Regel|Netto|Zeitausstieg|Anzahl"
+                    rows={rowsOf(entries(v.exits), (x) => [
+                      x.name,
+                      signed(x.net / x.n),
+                      pct(x.control / x.n),
+                      x.n,
+                    ])}
+                  />
+                  {Object.keys(v.models || {}).length > 0 && (
+                    <Grid
+                      title={"Filter · " + stage}
+                      labels="Filter|Netto|Ohne Filter|Brier|Prognosen"
+                      rows={rowsOf(entries(v.models), (x) => [
+                        x.name,
+                        signed(x.net / x.n),
+                        pct(x.control / x.n),
+                        num(x.brier / x.n, 4),
+                        x.n,
+                      ])}
+                    />
+                  )}
+                </React.Fragment>
+              ))}
+              <Grid
+                title="Kontovergleich"
+                labels="Konto|Stand|30 Tage|Abstand zum Ziel"
+                rows={rowsOf(a.accounts, (x) => [
+                  x.name,
+                  cash(x.net, 3),
+                  signed(x.return),
+                  x.return == null ? "—" : pct(a.target - x.return),
+                ])}
+              />
+              <Grid
+                title="Signale"
+                labels="Name|Markt|Seite|Zeit"
+                rows={rowsOf([...a.recent].reverse(), (x) => [
+                  x.name,
+                  x.symbol,
+                  x.side > 0 ? "Long" : "Short",
+                  date(x.t),
+                ])}
+              />
+              <Grid
+                title="Exit-Analyse"
+                labels="Konto|Ist|MFE|MAE|Anzahl"
+                rows={rowsOf(a.audit, (x) => [
+                  x.name,
+                  signed(x.actual),
+                  pct(x.mfe),
+                  pct(x.mae),
+                  x.n,
+                ])}
+              />
+            </>
+          ) : (
+            waiting
+          )
+        ) : tab === "Krisen" ? (
+          <Grid
+            title="BTC/USD"
+            tools={
+              <select
+                aria-label="Krisenregel"
+                value={month}
+                onChange={(e) => windowIndex(+e.target.value)}
+              >
+                {["Halten", "Trend 18T", "Trend 20T", "Trend 22T"].map(
+                  (v, i) => (
+                    <option value={i} key={v}>
+                      {v}
+                    </option>
+                  ),
+                )}
+              </select>
+            }
+            info="Coinbase Spot · Tageskerzen · 15 bp pro Seite · Holdout 30 % · BTC-Auswahlverzerrung"
+            labels="Monat|Netto|Brutto|Max. DD|Holdout netto|Holdout brutto"
+            rows={Object.entries(d?.crises || {}).map(([k, v]) => {
+              const x = v[month];
+              return {
+                raw: x,
+                order: [k, x.net, x.gross, x.dd, x.holdNet, x.holdGross],
+                cells: [
+                  k,
+                  signed(x.net),
+                  pct(x.gross),
+                  pct(x.dd),
+                  pct(x.holdNet),
+                  pct(x.holdGross),
+                ],
+              };
+            })}
+          />
+        ) : tab === "Tagesbilanz" ? (
+          r ? (
+            <>
+              {[r.today, ...r.days].filter(Boolean).map((day, i) => (
+                <Grid
+                  key={i}
+                  title={
+                    new Date(day.day * 86400000).toLocaleDateString("de-DE", {
+                      timeZone: "UTC",
+                    }) + (day.complete ? "" : " · Teilzeitraum")
+                  }
+                  labels="Konto|Tagesrendite|Stand|Fills|Gebühren"
+                  info={<Facts obj={day} />}
+                  rows={rowsOf(day.ranking, (x) => [
+                    x.id,
+                    signed(x.daily),
+                    cash(x.net),
+                    x.fills,
+                    cash(x.fees, 4),
+                  ])}
+                />
+              ))}
+            </>
+          ) : (
+            waiting
+          )
+        ) : r ? (
+          <>
+            <Metrics
+              items={[
+                ["Durchläufe", r.runs],
+                ["Versuche", r.trials],
+                ["Regime", r.regime],
+                ["Aktiv", r.connected ? "Ja" : "Nein"],
+              ]}
+            />
+            <Grid
+              title="Kandidaten"
+              labels="Regel|Test netto|Training|Gesamt|Stress|Score"
+              rows={(r.study?.candidates || []).map((x) => ({
+                raw: x,
+                title: x.rule.kind,
+                order: [
+                  x.id,
+                  x.test?.net,
+                  x.train?.net,
+                  x.full?.net,
+                  x.stress?.net,
+                  x.score,
+                ],
+                cells: [
+                  x.rule.kind + " #" + x.id,
+                  signed(x.test?.net),
+                  pct(x.train?.net),
+                  pct(x.full?.net),
+                  pct(x.stress?.net),
+                  num(x.score, 4),
+                ],
+              }))}
+            />
+            <section>
+              <Facts
+                obj={{
+                  Vergleich: r.study?.incumbents,
+                  Pläne: r.study?.plans,
+                  Regeln: r.slots,
+                  Archiv: r.archive,
+                  Wechsel: r.changes,
+                }}
+              />
+            </section>
+          </>
+        ) : (
+          waiting
+        )}
+      </>
+    );
+  }
+  if (page === 5)
+    return (
+      <>
+        <Grid
+          title="Szenarien"
+          labels="Szenario|Füllanteil|Geprüft|Teilfills|Lücken|Abweichung|Gebühren"
+          info="Öffentliche Markttiefe und Ausführungen · gemessene Feed-Latenz · Stress mit reduzierter Liquidität"
+          rows={rowsOf(d?.execution, (x) => [
+            x.name,
+            pct(x.filled / x.n),
+            x.n,
+            x.partial,
+            x.missing,
+            cash(x.slip, 5),
+            cash(x.fees, 5),
+          ])}
+        />
+        <Grid title="Fills" labels="Markt|Preis|Menge|Zeit" rows={fillRows} />
+        <Grid
+          title="Orderjournal"
+          labels="Markt|Aktion|Konto|Zeit"
+          tools={
+            <a href="/journal" download aria-label="Journal herunterladen">
+              <Download size={18} />
+            </a>
+          }
+          rows={rowsOf(
+            [...(lab?.events || []), ...(m?.events || [])].sort(
+              (a, b) => b.t - a.t,
+            ),
+            (x) => [
+              x.symbol || x.order?.symbol || "—",
+              x.reason || x.label,
+              x.id || m?.accounts[x.account]?.name,
+              date(x.t),
+            ],
+          )}
+        />
+      </>
+    );
+  if (page === 6) {
+    if (!d) return waiting;
+    const stats = d.stats.map((x, i) => ({ ...x, name: d.books[i].name })),
+      fan = stats[choice]?.fan;
+    return (
+      <>
+        <section>
+          <div className="head">
+            <h2>30-Tage-Simulation</h2>
+            <select
+              aria-label="Variante"
+              value={choice}
+              onChange={(e) => setChoice(+e.target.value)}
+            >
+              {d.books.map((x, i) => (
+                <option value={i} key={i}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {fan ? (
+            <Chart
+              identity={"risk" + choice}
+              fan
+              lines={[1, 0, 2].map((j) => ({
+                points: fan[j].map((v, i) => ({
+                  time: (i + 1) * 86400,
+                  value: v * 100,
+                })),
+                color: "#737399",
+              }))}
+            />
+          ) : (
+            <div className="gate">
+              <ShieldCheck size={32} />
+              <h2>
+                {d.complete < 90
+                  ? d.complete + " / 90 Tage"
+                  : stats[choice]?.status || "Zu wenige Daten"}
+              </h2>
+              <progress max="90" value={d.complete} />
+            </div>
+          )}
+        </section>
+        <Grid
+          title="100.000 Pfade"
+          labels="Portfolio|Ziel|Verlust|≤ 50 $|DD P95|10 Verluste"
+          info="5-Tage-Blöcke · Median und 5./95. Perzentil · Stress mit zehn mittleren Verlusttagen"
+          rows={rowsOf(stats, (x) => [
+            x.name,
+            ...[x.goal, x.loss, x.half, x.dd, x.ten].map((v) => pct(v)),
+          ])}
+        />
+        <Grid
+          title="Validierung"
+          labels="Variante|Status|DSR|PBO|p korr.|Prüfungen|Holdout"
+          rows={rowsOf(stats, (x) => [
+            x.name,
+            x.status,
+            pct(x.dsr),
+            pct(x.pbo),
+            pct(x.adjusted),
+            x.cv,
+            pct(x.holdout),
+          ])}
+        />
+      </>
+    );
+  }
+  if (page === 7)
+    return (
+      <>
+        <Metrics
+          items={[
+            ["Kontrakte", d?.feed.quotes],
+            ["Feed", num(d?.feed.lag, 0) + " ms"],
+            ["Speicher frei", num(d?.free / 1e9, 1) + " GB"],
+            ["Lücken", d?.gaps],
+          ]}
+        />
+        <Grid
+          title="Dienste"
+          labels="Dienst|Status|Aktualisiert"
+          rows={keys.map((k, i) => {
+            const x = data[k],
+              t = x?.state?.updated ?? x?.updated;
+            return {
+              raw: x,
+              cells: [
+                [
+                  "Konten",
+                  "Marktdaten",
+                  "Portfolios",
+                  "Alpha",
+                  "Forschung",
+                  "Einzelkonto",
+                ][i],
+                !x
+                  ? "Offline"
+                  : x.gap ||
+                      x.connected === false ||
+                      x.online === false ||
+                      Date.now() - t > (i === 5 ? 600000 : 65000)
+                    ? "Prüfen"
+                    : "Aktiv",
+                date(t),
+              ],
+            };
+          })}
+        />
+        <Grid
+          title="Börsen"
+          labels="Börse|Kurs|Updates|Reconnects|Status"
+          rows={rowsOf(entries(a?.venues), (x) => [
+            x.name,
+            cash(x.px),
+            x.count,
+            x.retries,
+            x.fresh ? "Aktiv" : "Veraltet",
+          ])}
+        />
+      </>
+    );
+  return (
+    <>
+      <section>
+        <h2>Kosten</h2>
+        <Facts
+          obj={{
+            "Betrieb · 30 Tage": cash(d?.monthly, 4),
+            Annahme: d?.estimated,
+            "Maker · Konten": "0,020 %",
+            Taker: "0,055 %",
+            "Portfolio-Slippage": "1 bp",
+            "Einzelkonto · Monat": cash(single?.monthly),
+          }}
+        />
+      </section>
+      <section>
+        <h2>Sitzung</h2>
+        <div className="actions">
+          <a href="/journal" download>
+            Journal exportieren
+          </a>
+          <form method="post" action="/logout">
+            <Button>
+              <LogOut size={15} /> Abmelden
+            </Button>
+          </form>
+        </div>
+      </section>
+      <section>
+        <details>
+          <summary>Lizenzen</summary>
+          <a href="/assets/licenses.md" download>
+            Open Source
+          </a>
+          <br />
+          <a
+            href="https://www.tradingview.com/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            TradingView Lightweight Charts™ © 2026 TradingView, Inc.
+          </a>
+        </details>
+      </section>
+    </>
+  );
+}
+
+function App() {
+  const [[path, tab], go] = useState(route),
+    [menu, toggle] = useState(false);
+  const { data, live } = useFeed();
+  const page = Math.max(paths.indexOf(path), 0);
+  useEffect(() => {
+    const on = () => {
+      go(route());
+      toggle(false);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const link = (i) => {
+    const Icon = icons[i];
+    return (
+      <a
+        key={i}
+        href={"#" + paths[i]}
+        aria-current={page === i ? "page" : undefined}
+        onClick={() => toggle(false)}
+      >
+        <Icon size={18} />
+        {pages[i]}
+      </a>
+    );
+  };
+  const stale =
+    keys.some((k) => !data[k]) ||
+    !data["/state"]?.connected ||
+    Date.now() - data["/state"]?.updated > 20000 ||
+    data["/mission"]?.gap;
+  return (
+    <>
+      <aside>
+        <div className="brand">
+          <img width="30" height="30" src="/icon192.png" />
+          Quant
+        </div>
+        <nav>{pages.map((_, i) => link(i))}</nav>
+        <form action="/logout" method="post">
+          <Button variant="ghost">
+            <LogOut size={17} />
+            Abmelden
+          </Button>
+        </form>
+      </aside>
+      <main>
+        <header>
+          <h1>{pages[page]}</h1>
+          <div className="badges">
+            <span>Paper</span>
+            <strong className={live && !stale ? "up" : "warn"}>
+              <Radio size={15} />
+              {!live ? "Verbinden" : stale ? "Prüfen" : "Live"}
+            </strong>
+          </div>
+        </header>
+        <Dashboard
+          key={page + path + (tab || "")}
+          page={page}
+          tab={tab}
+          data={data}
+        />
+      </main>
+      <nav className="bottom">
+        {[0, 1, 2, 3].map(link)}
+        <button aria-expanded={menu} onClick={() => toggle(!menu)}>
+          <MoreHorizontal size={19} />
+          Mehr
+        </button>
+      </nav>
+      {menu && (
+        <Modal title="Menü" close={() => toggle(false)}>
+          <nav>{pages.map((_, i) => link(i))}</nav>
+        </Modal>
+      )}
+    </>
+  );
+}
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+createRoot(document.getElementById("root")!).render(<App />);

@@ -1,6 +1,6 @@
 # Private dashboard
 
-The optional Compose override removes host port bindings from both paper
+The optional Compose override removes host port bindings from all paper
 services. Only the gateway joins the existing Traefik network. Use a recent
 Compose version with support for !reset. Configure the HTTPS entry point
 and certificate on the proxy, and redirect HTTP to HTTPS.
@@ -30,8 +30,17 @@ and robots policy are public.
 docker compose -f compose.paper.yaml -f compose.private.yaml up -d --build --wait
 ```
 
-Run the gateway tests from the project root with Flask installed.
+Run the gateway tests from the project root with Flask and flask-sock installed.
 
 ```sh
 python -m unittest gateway.test_gateway
 ```
+
+Build the private frontend with Node 22 in `gateway/ui` using `npm ci`
+and `npm run build`. The gateway image builds these assets in a separate
+stage. Keep a single threaded worker process for in-memory sessions.
+Forward WebSocket upgrades for `/stream` through the HTTPS proxy.
+The installable app requires a connection and stores no offline snapshots.
+
+To update the private interface while experiments continue, use
+`docker compose -f compose.paper.yaml -f compose.private.yaml up -d --build --no-deps --wait gateway`.

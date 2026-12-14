@@ -1,5 +1,6 @@
 """Private, single-user HTTP entry point."""
 
+import gzip
 import hashlib
 import hmac
 import os
@@ -11,8 +12,19 @@ from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from threading import Lock
 
-from flask import Flask, Response, redirect, request
+from flask import Flask, Response, redirect, request, send_from_directory
+from flask_sock import Sock
 
+DIST = Path(__file__).parent / "ui" / "dist"
+PAGES = {
+    "/",
+    "/mission.html",
+    "/market.html",
+    "/research.html",
+    "/alpha.html",
+    "/single",
+}
+STREAMS = ("/state", "/market", "/mission", "/alpha", "/research", "/single/state")
 COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
@@ -41,6 +53,8 @@ def password_hash(password, salt):
 
 
 def fetch(path):
+    if path in PAGES:
+        return send_from_directory(DIST, "index.html")
     host, port, target = ROUTES[path]
     conn = HTTPConnection(host, port, timeout=10)
     try:
@@ -49,52 +63,6 @@ def fetch(path):
         if upstream.status != 200:
             return "", 502
         data = upstream.read()
-        if target in (
-            "/",
-            "/research.html",
-            "/market.html",
-            "/alpha.html",
-            "/mission.html",
-        ):
-            if host != "mission":
-                data = data.replace(
-                    b"</header>",
-                    b'<a href="/mission.html">Mission Control</a></header>',
-                    1,
-                )
-            if host in ("lab", "market"):
-                data = data.replace(
-                    b"</header>", b'<a href="/alpha.html">Alpha-Labor</a></header>', 1
-                )
-            data = data.replace(b"http://127.0.0.1:8767/", b"/")
-            data = data.replace(b"http://127.0.0.1:8765/", b"/single").replace(
-                b"http://127.0.0.1:8766/", b"/"
-            )
-            if host == "simulator":
-                data = data.replace(b'fetch("/state"', b'fetch("/single/state"')
-            data = data.replace(
-                b'<meta charset="utf-8">',
-                b'<meta charset="utf-8"><meta name="robots" content="noindex,nofollow">',
-                1,
-            )
-            data = data.replace(
-                b"</header>",
-                b'<form method="post" action="/logout"><button>Abmelden</button></form></header>',
-                1,
-            )
-            data = data.replace(
-                b"<script>",
-                b"""<script>
-            window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-            const originalFetch=window.fetch.bind(window);
-            window.fetch=async(...args)=>{
-              const response=await originalFetch(...args);
-              if(response.redirected && new URL(response.url).pathname==='/login')location.replace('/login');
-              return response
-            };
-            """,
-                1,
-            )
         result = Response(data, content_type=upstream.getheader("Content-Type"))
         if path == "/journal":
             result.headers["Content-Disposition"] = "attachment; filename=journal.jsonl"
@@ -132,7 +100,7 @@ def create_app(verifier=None, host=None):
                 "X-Frame-Options": "DENY",
                 "Referrer-Policy": "same-origin",
                 "Strict-Transport-Security": "max-age=31536000",
-                "Content-Security-Policy": "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "Content-Security-Policy": f"default-src 'none'; connect-src 'self' wss://{host}; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             }
         )
         return response
@@ -200,10 +168,62 @@ def create_app(verifier=None, host=None):
         result.headers["Clear-Site-Data"] = '"cache"'
         return result
 
+    # Share a short snapshot cache across dashboard tabs.
+    cache = {}
+    gates = {key: Lock() for key in STREAMS}
+    app.config["SOCK_SERVER_OPTIONS"] = {"max_message_size": 1024, "ping_interval": 25}
+    sock = Sock(app)
+
+    @sock.route("/stream")
+    def stream(ws):
+        if request.headers.get("Origin") != origin:
+            ws.close(1008)
+            return
+        token = request.cookies.get(COOKIE)
+
+        def allowed():
+            with lock:
+                return sessions.get(token, 0) > time.monotonic()
+
+        sent = {}
+        while allowed():
+            for key in STREAMS:
+                with gates[key]:
+                    at, body, compressed = cache.get(key, (0, None, None))
+                    if time.monotonic() - at > (25 if key == "/research" else 4):
+                        response = fetch(key)
+                        body = (
+                            response.get_data()
+                            if isinstance(response, Response)
+                            else b"null"
+                        )
+                        body = '["' + key + '",' + body.decode("utf-8") + "]"
+                        compressed = gzip.compress(body.encode(), compresslevel=2)
+                        at = time.monotonic()
+                        cache[key] = (at, body, compressed)
+                if not allowed():
+                    ws.close(1008)
+                    return
+                if sent.get(key) != at:
+                    ws.send(compressed if request.args.get("gzip") == "1" else body)
+                    sent[key] = at
+            if ws.receive(timeout=5) is not None:
+                break
+        ws.close(1008)
+
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")
     def resource(path):
         key = "/" + path
+        if path.startswith("assets/"):
+            return send_from_directory(DIST / "assets", path.removeprefix("assets/"))
+        if path in {
+            "app.webmanifest",
+            "sw.js",
+            "icon192.png",
+            "icon512.png",
+        }:
+            return send_from_directory(DIST, path)
         if key not in ROUTES:
             return "", 404
         return fetch(key)
