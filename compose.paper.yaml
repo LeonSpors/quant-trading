@@ -40,6 +40,27 @@ services:
       timeout: 8s
       retries: 3
       start_period: 60s
+  market:
+    build:
+      context: ./code
+      dockerfile: Market.Dockerfile
+    ports:
+      - "127.0.0.1:8767:8767"
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.25
+    volumes:
+      - market_data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time,urllib.request; s=json.load(urllib.request.urlopen('http://127.0.0.1:8767/market',timeout=4)); assert s['online'] and len(s['radar'])>=20 and time.time()-s['state']['updated']/1000<30"]
+      interval: 15s
+      timeout: 7s
+      retries: 3
+      start_period: 60s
 volumes:
+  market_data:
   lab_ledger:
   ledger:
