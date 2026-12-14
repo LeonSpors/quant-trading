@@ -32,11 +32,13 @@ STREAMS = (
     "/research",
     "/single/state",
     "/profit",
+    "/intelligence",
 )
 COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/intelligence": ("intelligence", 8771, "/intelligence"),
     "/profit": ("profit", 8770, "/profit"),
     "/mission": ("mission", 8769, "/mission"),
     "/mission.html": ("mission", 8769, "/mission.html"),
@@ -219,6 +221,27 @@ def create_app(verifier=None, host=None):
             if ws.receive(timeout=5) is not None:
                 break
         ws.close(1008)
+
+    @app.post("/ask")
+    def ask():
+        if request.mimetype != "application/json":
+            return "", 415
+        conn = HTTPConnection("intelligence", 8771, timeout=100)
+        try:
+            conn.request(
+                "POST",
+                "/ask",
+                body=request.get_data(),
+                headers={"Content-Type": "application/json"},
+            )
+            result = conn.getresponse()
+            return Response(
+                result.read(), status=result.status, mimetype="application/json"
+            )
+        except (OSError, HTTPException):
+            return "", 502
+        finally:
+            conn.close()
 
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")

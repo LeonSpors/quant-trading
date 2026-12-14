@@ -24,6 +24,7 @@ import {
   Server,
   Settings,
   ChartColumnIncreasing,
+  Lightbulb,
   LogOut,
   ChevronDown,
   Info,
@@ -55,6 +56,7 @@ const pages = [
   "System",
   "Einstellungen",
   "Profitability",
+  "Intelligence",
 ];
 const icons = [
   LayoutDashboard,
@@ -67,6 +69,7 @@ const icons = [
   Server,
   Settings,
   ChartColumnIncreasing,
+  Lightbulb,
 ];
 const paths = [
   "overview",
@@ -79,6 +82,7 @@ const paths = [
   "system",
   "settings",
   "profitability",
+  "intelligence",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -131,6 +135,7 @@ const keys = [
   "/research",
   "/single/state",
   "/profit",
+  "/intelligence",
 ];
 function useFeed() {
   const [data, set] = useState<any>({}),
@@ -701,6 +706,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 10) return <Intelligence info={data["/intelligence"]} />;
   if (page === 9) return <Profitability data={data["/profit"]} />;
   if (page === 0) {
     if (!lab) return waiting;
@@ -1349,6 +1355,7 @@ function Dashboard({ page, tab, data }) {
                   "Forschung",
                   "Einzelkonto",
                   "Profitability",
+                  "Intelligence",
                 ][i],
                 !x
                   ? "Offline"
@@ -1464,7 +1471,7 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{[0, 9, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+        <nav>{[0, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1491,7 +1498,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 9, 1, 2].map(link)}
+        {[0, 9, 10, 1].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1499,7 +1506,7 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{[0, 9, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+          <nav>{[0, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         </Modal>
       )}
     </>
@@ -1764,6 +1771,300 @@ function Profitability({ data: p }) {
           ],
         }))}
       />
+    </>
+  );
+}
+const jobNames = {
+  daily: "Tagesanalyse",
+  context: "Marktregime",
+  weekly: "Wochenanalyse",
+  proposal: "Hypothese",
+  critique: "Gegenprüfung",
+  anomaly: "Auffälligkeit",
+  monthly: "Monatsbericht",
+  chat: "Frage",
+};
+const eur = (n, d = 2) => (n == null ? "—" : num(n / 1e6, d) + " €");
+function Intelligence({ info }) {
+  const [tab, choose] = useState("Analysen"),
+    [question, write] = useState(""),
+    [busy, wait] = useState(false),
+    [error, notify] = useState("");
+  if (!info) return <section className="empty">Daten ausstehend</section>;
+  const { budget: b, paper, context, quote, summary } = info;
+  const state = !info.configured
+    ? "API-Key fehlt"
+    : info.gap
+      ? "Datenlücke"
+      : b.remaining <= 0
+        ? "Pausiert"
+        : b.remaining <= 2e6
+          ? "Reserve"
+          : info.calls[0]?.status?.startsWith("HTTP")
+            ? info.calls[0].status
+            : "Bereit";
+  async function ask(e) {
+    e.preventDefault();
+    if (busy || !question.trim()) return;
+    wait(true);
+    notify("");
+    try {
+      const r = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      const v = await r.json();
+      if (v.status === "ok") {
+        write("");
+        choose("Chat");
+      } else
+        notify(
+          {
+            busy: "Eine Analyse läuft bereits.",
+            budget: "Budget ausgeschöpft.",
+            rate: "Anfragelimit erreicht.",
+            invalid: "Frage prüfen. Keine Zugangsdaten senden.",
+            offline: "API-Key fehlt.",
+            stale: "Marktdaten veraltet.",
+            size: "Anfrage zu groß.",
+          }[v.status] || "Anfrage nicht abgeschlossen.",
+        );
+    } catch {
+      notify("Verbindung unterbrochen. Kostenprotokoll prüfen.");
+    } finally {
+      wait(false);
+    }
+  }
+  const list = info.calls.filter(
+    (x) => x.result && (tab === "Chat" ? x.kind === "chat" : x.kind !== "chat"),
+  );
+  const grid = paper.accounts.length ? paper.accounts : [null, null, null];
+  return (
+    <>
+      <div className="profit-head">
+        <Tabs
+          items={["Analysen", "Chat", "Paper-Test", "Gedächtnis", "Kosten"]}
+          value={tab}
+          set={choose}
+        />
+        <span className={state === "Bereit" ? "up" : "warn"}>{state}</span>
+      </div>
+      <Metrics
+        items={[
+          [b.period, eur(b.cap), Wallet],
+          ["Verbraucht", eur(b.spent, 3), ChartColumnIncreasing],
+          ["Reserviert", eur(b.held, 3), ShieldCheck],
+          ["Verfügbar", eur(b.remaining), Target],
+        ]}
+      />
+      <section className="goal">
+        <div className="head">
+          <h2>Monatsbudget</h2>
+          <span>{b.n} Anfragen</span>
+        </div>
+        <div>
+          <progress
+            aria-label="Monatsbudget"
+            value={b.spent + b.held}
+            max={b.cap}
+          />
+          <span>{pct((b.spent + b.held) / b.cap, 1)}</span>
+        </div>
+      </section>
+      {tab === "Analysen" && summary && (
+        <section>
+          <div className="head">
+            <h2>Marktübersicht</h2>
+            <span>{date(summary.t * 1000)}</span>
+          </div>
+          <Facts
+            obj={{
+              "Ø Konten": cash(summary.lab, 3),
+              "Ø Orderbuch": cash(summary.book, 3),
+              "Gebühren · 16 Konten": cash(summary.fees, 3),
+              "Max. Drawdown": pct(summary.dd),
+              Regime: context?.regime,
+              Exposition: context ? pct(context.exposure / 100) : null,
+              Filter: context?.allow,
+              Einschätzung: context ? date(context.time * 1000) : null,
+            }}
+          />
+        </section>
+      )}
+      {tab === "Chat" && (
+        <section>
+          <form className="ask" onSubmit={ask}>
+            <textarea
+              aria-label="Frage"
+              value={question}
+              maxLength={400}
+              rows={3}
+              placeholder="Welche Strategie verliert am meisten durch Gebühren?"
+              onChange={(e) => write(e.target.value)}
+            />
+            <div className="actions">
+              <span>
+                {quote
+                  ? "Schätzung " +
+                    eur(quote.expected, 3) +
+                    " · Reservierung ca. " +
+                    eur(quote.hold, 3)
+                  : state}
+              </span>
+              <Button
+                disabled={
+                  busy || !question.trim() || !quote || quote.hold > b.remaining
+                }
+                type="submit"
+              >
+                {busy ? "Läuft …" : "Fragen"}
+                <ArrowUpRight size={16} />
+              </Button>
+            </div>
+            {error && (
+              <div role="alert" className="warn">
+                {error}
+              </div>
+            )}
+          </form>
+        </section>
+      )}
+      {(tab === "Chat" || tab === "Analysen") &&
+        (list.length ? (
+          list.map((c) => (
+            <section className="reading" key={c.id}>
+              <div className="head">
+                <h2>{c.question || c.result.title}</h2>
+                <span>
+                  {jobNames[c.kind]} · {date(c.stamp * 1000)} ·{" "}
+                  {eur(c.charged, 4)}
+                </span>
+              </div>
+              <p>{c.result.analysis}</p>
+              <details>
+                <summary>Details</summary>
+                <Facts obj={c.result} />
+              </details>
+            </section>
+          ))
+        ) : (
+          <section className="empty">
+            {tab === "Chat" ? "Keine Fragen" : "Noch keine Berichte"}
+          </section>
+        ))}
+      {tab === "Gedächtnis" && (
+        <>
+          <Grid
+            title="Forschungsnotizen"
+            labels="Bereich|Erkenntnis|Datum"
+            rows={rowsOf(info.memory, (x) => [
+              jobNames[x.kind],
+              x.finding,
+              date(x.stamp * 1000),
+            ])}
+          />
+          <Grid
+            title="Hypothesen"
+            labels="Name|Status|Start|Regel"
+            rows={rowsOf(paper.trials, (x) => [
+              x.title,
+              x.status,
+              date(x.start * 1000),
+              x.rule.family,
+            ])}
+          />
+        </>
+      )}
+      {tab === "Paper-Test" && (
+        <>
+          <Grid
+            title="ETH / USDT"
+            labels="Vergleich|Handel|Betrieb inkl.|All-in|Trades|Max. DD"
+            info={
+              <Facts
+                obj={{
+                  Start: "100 USD pro Konto",
+                  Signal: "15 Min. Momentum · 20 bp",
+                  Auswertung: "Stündlich · 30 Minuten Haltedauer",
+                  Kosten: "12 USD pro Jahr und Konto",
+                  "All-in": "Je Einzelkonto mit den gesamten Forschungskosten",
+                  Signale: paper.paired,
+                  Ausgesetzt: paper.missed,
+                }}
+              />
+            }
+            rows={grid.map((x, i) => ({
+              raw: x,
+              cells: [
+                ["Kontrolle", "Marktregime", "Risikofilter"][i],
+                ...(x
+                  ? [
+                      cash(x.trading, 3),
+                      cash(x.operational, 3),
+                      cash(x.standalone, 3),
+                      x.closed,
+                      pct(x.dd),
+                    ]
+                  : ["Wartet", "—", "—", "—", "—"]),
+              ],
+            }))}
+          />
+          <section>
+            <h2>Vergleich gesamt</h2>
+            <Facts
+              obj={{
+                "API-Kosten einmalig": cash(info.apiUSD, 4),
+                "Netto inkl. API": paper.accounts.length
+                  ? cash(info.platform, 4)
+                  : "—",
+              }}
+            />
+          </section>
+          <Grid
+            title="Vorwärtstests"
+            labels="Hypothese|Status|Netto|Kontrolle|Blindtest"
+            rows={rowsOf(paper.trials, (x) => [
+              x.title,
+              x.status,
+              cash(x.periods[0]?.[0].operational, 3),
+              cash(x.periods[0]?.[1].operational, 3),
+              cash(x.periods[1]?.[0].operational, 3),
+            ])}
+          />
+        </>
+      )}
+      {tab === "Kosten" && (
+        <>
+          <section>
+            <h2>Abrechnung · UTC</h2>
+            <Facts
+              obj={{
+                Eingabetokens: b.incoming,
+                Ausgabetokens: b.outgoing,
+                "API laut Verbrauch": cash(b.usd / 1e6, 5),
+                "Budgetkurs inkl. Puffer": num(b.rate) + " €/USD",
+                Automatik: "8 €",
+                Reserve: "2 €",
+                Vorschläge: "bis 5 €",
+                "Wochenbericht & Regime": "bis 7 €",
+              }}
+            />
+          </section>
+          <Grid
+            title="Kostenprotokoll"
+            labels="Typ|Budgetkosten|Geschätzt|Gebunden|Status|Zeit"
+            rows={rowsOf(info.calls, (x) => [
+              jobNames[x.kind],
+              eur(x.charged, 4),
+              eur(x.estimate, 4),
+              eur(x.reserved, 4),
+              x.status,
+              date(x.stamp * 1000),
+            ])}
+          />
+        </>
+      )}
     </>
   );
 }

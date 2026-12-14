@@ -727,3 +727,36 @@ aside {
     font-size: 10px;
   }
 }
+
+.ask textarea {
+  width: 100%;
+  padding: 12px;
+  background: #09090b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 16px;
+  resize: vertical;
+}
+.ask span,
+.reading .head span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ask button {
+  color: var(--accent);
+  min-height: 44px;
+}
+.reading {
+  overflow-wrap: anywhere;
+}
+.reading p {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  color: #dcdee7;
+  margin: 12px 0;
+}
+@media (max-width: 380px) {
+  .bottom a:nth-child(3) {
+    font-size: 10px;
+  }
+}

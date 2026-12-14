@@ -25,6 +25,27 @@ class GatewayTests(unittest.TestCase):
             data={"password": password or self.password},
         )
 
+    def test_private_question(self):
+        def ask(origin):
+            return self.client.post(
+                "/ask",
+                base_url=ORIGIN,
+                headers={"Origin": origin},
+                json={"question": "Test"},
+            )
+
+        with patch("gateway.app.HTTPConnection") as backend:
+            self.assertEqual(ask(ORIGIN).status_code, 303)
+            self.post()
+            self.assertEqual(ask("https://other.example").status_code, 403)
+            self.assertEqual(self.post("/ask").status_code, 415)
+            backend.assert_not_called()
+            result = backend.return_value.getresponse.return_value
+            result.status = 200
+            result.read.return_value = b"{}"
+            self.assertEqual(ask(ORIGIN).status_code, 200)
+            backend.return_value.request.assert_called_once()
+
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
             for path in [
