@@ -57,6 +57,7 @@ const pages = [
   "Einstellungen",
   "Profitability",
   "Intelligence",
+  "Discovery",
 ];
 const icons = [
   LayoutDashboard,
@@ -70,6 +71,7 @@ const icons = [
   Settings,
   ChartColumnIncreasing,
   Lightbulb,
+  Radio,
 ];
 const paths = [
   "overview",
@@ -83,6 +85,7 @@ const paths = [
   "settings",
   "profitability",
   "intelligence",
+  "discovery",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -136,6 +139,7 @@ const keys = [
   "/single/state",
   "/profit",
   "/intelligence",
+  "/discovery",
 ];
 function useFeed() {
   const [data, set] = useState<any>({}),
@@ -706,6 +710,13 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 11)
+    return (
+      <Discovery
+        data={data["/discovery"]}
+        budget={data["/intelligence"]?.budget}
+      />
+    );
   if (page === 10) return <Intelligence info={data["/intelligence"]} />;
   if (page === 9) return <Profitability data={data["/profit"]} />;
   if (page === 0) {
@@ -1356,6 +1367,7 @@ function Dashboard({ page, tab, data }) {
                   "Einzelkonto",
                   "Profitability",
                   "Intelligence",
+                  "Discovery",
                 ][i],
                 !x
                   ? "Offline"
@@ -1471,7 +1483,7 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{[0, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+        <nav>{[0, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1498,7 +1510,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 9, 10, 1].map(link)}
+        {[0, 11, 9, 10].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1506,7 +1518,7 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{[0, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+          <nav>{[0, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         </Modal>
       )}
     </>
@@ -2061,6 +2073,407 @@ function Intelligence({ info }) {
               eur(x.reserved, 4),
               x.status,
               date(x.stamp * 1000),
+            ])}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+function Discovery({ data: d, budget }) {
+  const [tab, choose] = useState("Signale"),
+    [stage, show] = useState(""),
+    [index, setIndex] = useState(2),
+    [selected, select] = useState(0);
+  if (!d) return <section className="empty">Daten ausstehend</section>;
+  const period = d.periods.find((p) => p.name === stage) || d.periods.at(-1);
+  const { rows } = period;
+  const rank = [...rows].sort(
+    (a, b) =>
+      (b.cells[index].edge ?? -Infinity) - (a.cells[index].edge ?? -Infinity),
+  );
+  const edge = (x) =>
+    x == null ? (
+      "—"
+    ) : (
+      <span className={x > 0 ? "up" : x < 0 ? "down" : ""}>{cash(x, 4)}</span>
+    );
+  const interval = (c) =>
+    c.interval ? c.interval.map((v) => pct(v, 0)).join(" – ") : "—";
+  const bp = (v) => (v == null ? "—" : num(v * 10000, 1));
+  const count = rows.reduce((n, r) => n + r.signals, 0);
+  const costs = d.reviews.filter(
+    (r) => r.stamp >= period.start && r.stamp < period.end,
+  );
+  const fees = costs.reduce((n, v) => n + (v.receipt?.usd || 0) / 1e6, 0);
+  const pnl = rows.reduce((n, r) => n + r.book.balance - 100, 0);
+  const active = rows[selected];
+  const tools = (
+    <select
+      aria-label="Horizont"
+      value={index}
+      onChange={(e) => setIndex(+e.target.value)}
+    >
+      {d.horizons.map((n, i) => (
+        <option key={i} value={i}>
+          {n} min
+        </option>
+      ))}
+    </select>
+  );
+  const protocol = (
+    <Facts
+      obj={{
+        Start: date(d.start),
+        Blindtest: date(d.cut),
+        Freigabe: date(d.unlock),
+        Varianten: 30,
+        Kontrolle: "Gleicher Markt und Richtung, Einstieg 1–14 min später",
+        Einsatz: "Max. 50 $ je Konto",
+        Ausstieg: "15 Minuten",
+        Taker: "5,5 bp je Seite",
+        Ausführung: "Buchtiefe + 1 bp je Seite",
+        Betrieb: "12 $ je Jahr und Konto",
+        Prüfung:
+          "Zweiseitiger Vorzeichentest · Tagesdifferenzen · Bonferroni × 30",
+        Intervall: "95 % Wilson · Anteil positiver Tage ohne Gleichstand",
+        Datenlücken: d.gaps,
+        "Unvollständige Minuten": d.missing,
+        Protokoll: d.sha,
+      }}
+    />
+  );
+  return (
+    <>
+      <div className="profit-head discovery">
+        <Tabs
+          items={[
+            "Signale",
+            "Heatmap",
+            "Konten",
+            "Märkte",
+            "Statistik",
+            "Forschung",
+          ]}
+          value={tab}
+          set={choose}
+        />
+        <select
+          aria-label="Stichprobe"
+          value={period.name}
+          onChange={(e) => show(e.target.value)}
+        >
+          {d.periods.map((p) => (
+            <option key={p.name}>{p.name}</option>
+          ))}
+        </select>
+      </div>
+      <Metrics
+        items={[
+          [
+            d.sealed ? "Blindtest gesperrt" : "Phase",
+            d.sealed ? date(d.unlock) : period.name,
+            ShieldCheck,
+          ],
+          ["Signale", count, Activity],
+          ["Marktbreite", pct(d.breadth, 0), Radio],
+          ["Daten", d.gap ? "Anlauf / Lücke" : d.regime, Layers],
+        ]}
+      />
+      {tab === "Signale" && (
+        <>
+          <Grid
+            title="Signal-Ranking"
+            info={protocol}
+            tools={tools}
+            labels="Strategie|Signale|Paare|Ø Brutto|Ø Netto|Ø Vorteil|Tiefpunkt"
+            rows={rank.map((r) => {
+              const c = r.cells[index];
+              return {
+                raw: { Regel: r.rule, ...c },
+                order: [r.name, r.signals, c.n, c.gross, c.net, c.edge, c.mae],
+                cells: [
+                  r.name,
+                  r.signals,
+                  c.n,
+                  cash(c.gross, 4),
+                  cash(c.net, 4),
+                  edge(c.edge),
+                  cash(c.mae, 4),
+                ],
+              };
+            })}
+          />
+          <Grid
+            title="Letzte Signale"
+            labels="Strategie|Markt|Richtung|Regime|Kontrolle|Zeit"
+            rows={rowsOf(period.recent, (x) => [
+              x.name,
+              coin(x.symbol),
+              x.side > 0 ? "Long" : "Short",
+              x.regime,
+              "+" + x.delay + " min",
+              date(x.t),
+            ])}
+          />
+        </>
+      )}
+      {tab === "Heatmap" && (
+        <section>
+          <div className="head">
+            <h2>Ø Vorteil · USD je Paar</h2>
+          </div>
+          <div className="alpha-map">
+            <div>
+              <b>Signal</b>
+              {d.horizons.map((h) => (
+                <b key={h}>{h} m</b>
+              ))}
+            </div>
+            {rows.map((r, j) => (
+              <div key={j}>
+                <b>{r.name}</b>
+                {r.cells.map((c, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={i === index && selected === j}
+                    aria-label={r.name + " " + d.horizons[i] + " min"}
+                    style={{
+                      background:
+                        c.edge == null
+                          ? "var(--panel)"
+                          : (c.edge > 0
+                              ? "rgba(23,186,129,"
+                              : "rgba(234,84,86,") +
+                            (0.09 + Math.min(0.5, Math.abs(c.edge) * 4)) +
+                            ")",
+                    }}
+                    onClick={() => {
+                      setIndex(i);
+                      select(j);
+                    }}
+                  >
+                    {num(c.edge, 3)}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+          <h2>
+            {active.name} · {d.horizons[index]} min
+          </h2>
+          <Facts
+            obj={{
+              Paare: active.cells[index].n,
+              "Ø Vorteil": cash(active.cells[index].edge, 5),
+              "Ø Netto": cash(active.cells[index].net, 5),
+              Tiefpunkt: cash(active.cells[index].mae, 5),
+              Regel: active.rule,
+            }}
+          />
+        </section>
+      )}
+      {tab === "Konten" && (
+        <>
+          <Metrics
+            items={[
+              ["Startkapital", cash(600)],
+              ["Realisiert inkl. Betrieb", cash(pnl, 4)],
+              ["Forschung", cash(fees, 5)],
+              [
+                "Nach allen Kosten",
+                rows.some((r) => r.book.missing) ||
+                costs.some((r) => r.receipt?.usd == null)
+                  ? "Offen"
+                  : cash(pnl - fees, 4),
+              ],
+            ]}
+          />
+          <Grid
+            title="Paper-Konten · 15 min"
+            info={protocol}
+            labels="Strategie|Trades|Brutto|Netto inkl. Betrieb|Stand|Kontrolle|DD realisiert|Fehlend"
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              r.book.closed,
+              cash(r.book.gross, 4),
+              edge(r.book.balance - 100),
+              cash(r.book.balance, 3),
+              cash(r.control.balance, 3),
+              pct(r.book.dd),
+              r.book.missing,
+            ])}
+          />
+          <Grid
+            title="Zielvergleich · 6,18 % in 30 Tagen"
+            labels="Strategie|Laufzeit|Netto inkl. Forschungsanteil|Rendite|Differenz zu 6,18 $"
+            rows={rowsOf(rows, (r) => {
+              const net = r.book.balance - 100 - fees / 6,
+                known =
+                  !costs.some((v) => v.receipt?.usd == null) && !r.book.missing;
+              return [
+                r.name,
+                num((period.end - period.start) / 86400000, 2) + " d",
+                known ? cash(net, 4) : "Offen",
+                known ? pct(net / 100, 3) : "—",
+                known && period.name !== "Gesamt" ? cash(net - 6.18, 4) : "—",
+              ];
+            })}
+          />
+          <Grid
+            title="Kontrollkonten · 15 min"
+            labels="Strategie|Trades|Brutto|Netto inkl. Betrieb|Stand|DD realisiert|Fehlend"
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              r.control.closed,
+              cash(r.control.gross, 4),
+              edge(r.control.balance - 100),
+              cash(r.control.balance, 3),
+              pct(r.control.dd),
+              r.control.missing,
+            ])}
+          />
+          <Grid
+            title="Handelskosten"
+            labels="Strategie|Gebühren|Spread & Slippage|Funding|Betrieb|Netto Handel"
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              ...["fees", "slip", "funding", "ops", "net"].map((k) =>
+                cash(r.book[k], 5),
+              ),
+            ])}
+          />
+        </>
+      )}
+      {tab === "Märkte" && (
+        <>
+          <Grid
+            title={"Perpetuals · " + clock(d.bar)}
+            labels="Markt|Kurs|1 min|Open Interest|Δ OI|Funding 8h · bp|Δ bp|Basis · bp"
+            rows={rowsOf(d.live, (x) => [
+              coin(x.symbol),
+              cash(x.mid, 4),
+              pct(x.move, 3),
+              num(x.oi, 0),
+              pct(x.oiChange, 3),
+              bp(x.rate),
+              bp(x.fundingChange),
+              bp(x.basis),
+            ])}
+          />
+          <Grid
+            title="Orderflow · 1 min"
+            labels="Markt|Käufe|Verkäufe|Flow|Buch|Liq. Long − Short|Spot Δ"
+            rows={rowsOf(d.live, (x) => [
+              coin(x.symbol),
+              cash(x.buy, 0),
+              cash(x.sell, 0),
+              pct(x.flow, 1),
+              pct(x.book, 1),
+              cash(x.liq, 0),
+              pct(x.lead, 3),
+            ])}
+          />
+        </>
+      )}
+      {tab === "Statistik" && (
+        <>
+          <Grid
+            title="Tagesvergleich"
+            tools={tools}
+            info={protocol}
+            labels="Strategie|Paare|Tage|Positive Tage · 95 %|p korrigiert|Ø Vorteil"
+            rows={rowsOf(rows, (r) => {
+              const c = r.cells[index];
+              return [
+                r.name,
+                c.n,
+                c.days,
+                interval(c),
+                num(c.p, 5),
+                edge(c.edge),
+              ];
+            })}
+          />
+          <Grid
+            title="Regime · Ø Vorteil · 15 min"
+            labels="Strategie|Trend|Seitwärts|Stress"
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              ...Object.values(r.regimes).map((v: any) => edge(v.edge)),
+            ])}
+          />
+          <section>
+            <h2>Versuchsplan</h2>
+            {protocol}
+          </section>
+        </>
+      )}
+      {tab === "Forschung" && (
+        <>
+          <Grid
+            title="Prüfwarteschlange · 15 min"
+            info={protocol}
+            labels="Hypothese|Paare|Befund|Ø Vorteil"
+            rows={rowsOf(
+              [...rows].sort((a, b) => b.cells[2].n - a.cells[2].n),
+              (r) => {
+                const c = r.cells[2];
+                return [
+                  r.name,
+                  c.n,
+                  !c.n
+                    ? "Offen"
+                    : c.days < 10
+                      ? "Daten sammeln"
+                      : c.edge <= 0
+                        ? "Kein Vorteil"
+                        : c.p < 0.05
+                          ? "Prüfen"
+                          : "Unsicher",
+                  edge(c.edge),
+                ];
+              },
+            )}
+          />
+          <section>
+            <h2>Wochenprüfung</h2>
+            <Facts
+              obj={{
+                Beginn: date(d.start + 86400000),
+                Ende: date(d.cut),
+                Prüfungen: d.reviews.length,
+                "Monatsbudget frei": eur(budget?.remaining),
+                "Budgetgrenze für Prüfung": "4,50 € inkl. Reservierungen",
+              }}
+            />
+          </section>
+          {d.reviews.map((v) => (
+            <section key={v.stamp}>
+              <div className="head">
+                <h2>{v.receipt?.result?.title || "Prüfung"}</h2>
+                <span>
+                  {date(v.stamp)} · {eur(v.receipt?.charged, 4)}
+                </span>
+              </div>
+              <p>
+                {v.receipt?.result?.analysis ||
+                  v.receipt?.status ||
+                  "Ausstehend"}
+              </p>
+              <details>
+                <summary>Prüfauftrag</summary>
+                {v.question}
+              </details>
+            </section>
+          ))}
+          <Grid
+            title="Feste Regeln"
+            labels="Strategie|Auslöser"
+            rows={rowsOf(rows, (r) => [
+              r.name,
+              <span style={{ whiteSpace: "normal" }}>{r.rule}</span>,
             ])}
           />
         </>

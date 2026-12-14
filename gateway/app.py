@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -10,7 +11,7 @@ import time
 from collections import deque
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 
 from flask import Flask, Response, redirect, request, send_from_directory
 from flask_sock import Sock
@@ -33,11 +34,13 @@ STREAMS = (
     "/single/state",
     "/profit",
     "/intelligence",
+    "/discovery",
 )
 COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/discovery": ("discovery", 8772, "/discovery"),
     "/intelligence": ("intelligence", 8771, "/intelligence"),
     "/profit": ("profit", 8770, "/profit"),
     "/mission": ("mission", 8769, "/mission"),
@@ -67,7 +70,7 @@ def fetch(path):
     if path in PAGES:
         return send_from_directory(DIST, "index.html")
     host, port, target = ROUTES[path]
-    conn = HTTPConnection(host, port, timeout=10)
+    conn = HTTPConnection(host, port, timeout=2 if path == "/discovery" else 10)
     try:
         conn.request("GET", target)
         upstream = conn.getresponse()
@@ -82,6 +85,72 @@ def fetch(path):
         return "", 502
     finally:
         conn.close()
+
+
+def research_request(path, body=None):
+    target = (
+        ("discovery", 8772)
+        if path in ("/review", "/receipt")
+        else ("intelligence", 8771)
+    )
+    conn = HTTPConnection(*target, timeout=100 if path == "/ask" else 5)
+    try:
+        conn.request(
+            "GET" if body is None else "POST",
+            path,
+            body=json.dumps(body).encode() if body is not None else None,
+            headers={"Content-Type": "application/json"},
+        )
+        return json.loads(conn.getresponse().read())
+    finally:
+        conn.close()
+
+
+def review_once(call=research_request):
+    snapshot = call("/intelligence")
+    b = snapshot["budget"]
+    if (
+        not snapshot.get("quote")
+        or snapshot["gap"]
+        or b["spent"] + b["held"] >= 4500000
+    ):
+        return
+    plan = call("/review", {})
+    if not plan:
+        return
+    question = plan["question"]
+    if not question.startswith("Discovery ") or len(question) > 400:
+        return
+    response = call("/ask", {"question": question})
+    record = next(
+        (x for x in call("/intelligence")["calls"] if x["question"] == question),
+        response,
+    )
+    call(
+        "/receipt",
+        {
+            "week": plan["week"],
+            "receipt": {
+                k: record.get(k) for k in ("status", "usd", "charged", "result")
+            },
+        },
+    )
+
+
+def review_loop():
+    while True:
+        time.sleep(900)
+        try:
+            review_once()
+        except (
+            HTTPException,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ):
+            continue
 
 
 def create_app(verifier=None, host=None):
@@ -260,4 +329,6 @@ def create_app(verifier=None, host=None):
             return "", 404
         return fetch(key)
 
+    if os.environ.get("DISCOVERY_REVIEW") == "1":
+        Thread(target=review_loop, daemon=True).start()
     return app

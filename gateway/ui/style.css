@@ -760,3 +760,46 @@ aside {
     font-size: 10px;
   }
 }
+
+.alpha-map {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 24px;
+  font-variant-numeric: tabular-nums;
+}
+.alpha-map > div {
+  display: grid;
+  grid-template-columns: minmax(155px, 1.5fr) repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  align-items: center;
+  font-size: 13px;
+  text-align: center;
+}
+.alpha-map b:first-child {
+  text-align: left;
+}
+.alpha-map button {
+  color: inherit;
+  border: 1px solid #8797aa30;
+  border-radius: 6px;
+  padding: 13px 0;
+  font: inherit;
+  cursor: pointer;
+}
+.alpha-map button[aria-pressed="true"] {
+  border-color: currentColor;
+}
+@media (max-width: 850px) {
+  .alpha-map > div {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    font-size: clamp(10px, 2.7vw, 13px);
+    gap: 2px;
+  }
+  .alpha-map b:first-child {
+    grid-column: 1/-1;
+    margin: 5px 0;
+  }
+  .alpha-map > div:first-child b:first-child {
+    display: none;
+  }
+}

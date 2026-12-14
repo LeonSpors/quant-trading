@@ -45,9 +45,31 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  discovery:
+    build:
+      context: ./code
+      dockerfile: Discovery.Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - discovery_data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8772/discovery',timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   gateway:
     build: ./gateway
     environment:
+      DISCOVERY_REVIEW: '1'
       PRIVATE_HOST: ${PRIVATE_HOST:?Set private hostname}
     restart: unless-stopped
     networks: [default, ingress]
@@ -74,6 +96,7 @@ services:
       traefik.http.services.quant-private.loadbalancer.server.port: "8080"
 volumes:
   intelligence_data:
+  discovery_data:
 networks:
   ingress:
     external: true
