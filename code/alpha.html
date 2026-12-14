@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Alpha-Labor · Quant Trading</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1380px;padding:0 4% 5rem;background:#0b111a;color:#ecf2fa;font:15px/1.53 system-ui;font-variant-numeric:tabular-nums}a,.up{color:#6be1c8;text-decoration:none}.down{color:#ff998b}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #293849}button,select{background:#182536;color:inherit;font:inherit;border:1px solid #34495e;border-radius:8px;padding:7px 12px;max-width:100%;cursor:pointer}
+nav{justify-content:flex-start;gap:18px}h1{font-size:clamp(28px,4vw,40px);margin:30px 0 2px;letter-spacing:-.04em}h2{font-size:20px;margin:26px 0 10px}p,small,th,article{color:#a7b8cc}p{margin:6px 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:12px;margin:22px 0}article,.scroll,.panel{background:#111c29;border:1px solid #293b4e;border-radius:13px}article,.panel{padding:16px}article b{display:block;color:#edf4fc;font-size:23px;letter-spacing:-.02em}article:first-child{border-top:2px solid #6be1c8}
+.scroll{overflow:auto;max-height:490px}table{width:100%;border-collapse:separate;border-spacing:0;text-align:right;white-space:nowrap}td,th{font-size:14px;padding:11px 13px;border-bottom:1px solid #233244}
+th{font-weight:550;font-size:12px;position:sticky;top:0;background:#192838;z-index:2}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#142132;z-index:1}th:first-child{z-index:3}
+tbody tr:hover td{background:#1b2b3b}.panel{margin:18px 0}.panel p{margin:4px 0}.panel strong{color:#eac18a}summary{cursor:pointer;color:#6be1c8}details{margin-top:14px}
+progress{width:100%;height:9px;accent-color:#6be1c8}.tabs{display:flex;flex-wrap:wrap;gap:7px}.tabs button[aria-pressed=true]{color:#102431;background:#6be1c8}.tabs button{padding:6px 11px}#warning{color:#ffad98}
+</style></head>
+<body><header><nav><a href="http://127.0.0.1:8766/">← Konten</a><a href="http://127.0.0.1:8767/market.html">Marktradar</a><a href="http://127.0.0.1:8766/research.html">Strategielabor</a></nav><small id="status">Verbindung läuft …</small></header>
+<h1>Alpha-Labor</h1>
+<p>Phase 8 · Unabhängige Beobachtung · Keine Orders oder Strategieänderungen</p>
+<nav><a href="#events">Ereignisse</a><a href="#cross">Börsen</a><a href="#filters">Marktphasen</a><a href="#shadow">Schattenfilter</a><a href="#trade">Ausstiege</a><a href="#month">30-Tage-Ziel</a></nav>
+<section class="cards" id="cards"></section>
+<div class="panel"><div class="row"><strong id="stage">Studie startet</strong><select id="period" aria-label="Auswertungszeitraum"><option value="training">Lernzeitraum</option><option disabled value="blind">Prüfzeitraum · gesperrt</option><option disabled value="forward">Fortlaufend · gesperrt</option></select></div>
+<progress id="progress" max="1" value="0"></progress>
+<p id="schedule"></p><p id="warning"></p></div>
+<div class="row"><h2 id="events">Ereignisse und Zufallsvergleich</h2><div class="tabs" id="tabs"></div></div>
+<p>Sechs vorab definierte Hypothesen und vier separat ausgewiesene Signale aus Phase 7. Hauptmessung nach fünf Minuten. Der Vergleich startet 60 bis 300 Sekunden später im selben Markt und in derselben Richtung.</p>
+<div id="signals"></div>
+<p id="sample"></p>
+<details><summary>Wie werden Kosten und Unsicherheit gemessen?</summary>
+<p>Bewegung vom Mittelkurs zum Mittelkurs, in Signalrichtung. Netto verwendet Geld- und Briefkurs sowie 5,5 Basispunkte Taker-Gebühr und 2 Basispunkte Slippage je Seite. Stress verdoppelt Gebühren und Slippage. Stichproben über einen Funding-Termin oder mit fehlenden Kursen werden abgebrochen. Die erste Buchstufe muss für 100 USDT ausreichen. Betriebskosten sind in den Kontowerten enthalten.</p>
+<p>Der Vorsprung ist die mittlere Differenz aus vollständigen Paaren. Für die sechs Hauptmessungen wird ab 20 beobachteten abgeschlossenen UTC-Tagen zusätzlich der gleichgewichtete Tagesmittelwert mit einem näherungsweisen, für sechs Tests korrigierten 95-%-Intervall gezeigt. Zeitliche Abhängigkeiten können das Intervall zu eng machen. Die anderen Zeitfenster und Untergruppen dienen nur der Erkundung.</p>
+<p>Ein Ereignis je Markt und Regel pro 15 Minuten. Der Einstieg erfolgt frühestens nach einer Sekunde. P7 bewertet die Richtung veröffentlichter Signale unter denselben hypothetischen Kosten. Tatsächliche Maker-Fills können abweichen.</p></details>
+<h2 id="cross">Börsenvergleich · BTC Spot</h2><p id="agreement"></p><div id="feeds"></div>
+<p>Lokaler Empfang minus Börsenzeit enthält auch Uhrenabweichungen. Verglichen werden relative Bewegungen über zehn Sekunden, keine absoluten USD- und USDT-Preise.</p>
+<details open><summary>Letzte Beobachtungen</summary><div id="recent"></div></details>
+<h2 id="filters">Marktphasen und Handelszeiten</h2><p>Gruppen überschneiden sich. US-Start entspricht werktags 09:30 bis 10:30 Uhr in New York, ohne Feiertagskalender. Vor Funding umfasst 30 Minuten.</p><div id="groups"></div>
+<h2 id="shadow">Lernende Schattenfilter</h2><p id="ml"></p><div id="models"></div>
+<p>Die Schwelle liegt bei 55 % geschätzter Gewinnwahrscheinlichkeit. Ausgelassene Signale gehen mit null Rendite in den Vergleich ein. Der Brier-Score misst den mittleren quadratischen Prognosefehler. Kleinere Werte sind besser.</p>
+<h2 id="trade">Ausstiegsanalyse</h2><p>Gleicher virtueller Einstieg, maximal fünf Minuten Haltedauer. Vergleich gegen den unveränderten Zeitausstieg.</p><div id="exits"></div>
+<h2>Beobachtete Paper-Positionen</h2><p id="auditInfo"></p><div id="audit"></div>
+<p>MFE und MAE sind die größte günstige und ungünstige Kursbewegung seit Einstieg auf Basis sekündlicher Mittelkurse. Realisiert zeigt die Bruttobewegung zwischen den Fills. Nachlauf misst die Bewegung in ursprünglicher Richtung fünf Minuten nach Ausstieg. Teilfüllungen mit verändertem Bestand und lückenhafte Pfade werden ausgeschlossen. Paarpositionen zählen je Bein.</p>
+<h2 id="month">30-Tage-Ziel · 6,18 % netto</h2><p>Die Veränderung wird erst mit einem 30 Tage alten Vergleichswert berechnet. Konten aus Phase 6 und 7 enthalten bereits ihre Gebühren, Funding und angenommenen Betriebskosten.</p><div id="accounts"></div>
+<script>
+const el=id=>document.getElementById(id),write=(id,v)=>el(id).textContent=v
+const f=(n,d=3)=>Number.isFinite(n)?n.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d}):'–'
+const pct=n=>Number.isFinite(n)?f(n*100)+' %':'–',stamp=t=>t?new Date(t).toLocaleString('de-DE'):'–'
+let data,h=300
+function table(id,labels,values,colors=[]){
+ const box=el(id),scroll=box.firstChild||document.createElement('div'),t=document.createElement('table')
+ scroll.className='scroll'
+ const head=t.createTHead().insertRow()
+ for(const label of labels){const th=document.createElement('th');th.textContent=label;head.append(th)}
+ const body=t.createTBody()
+ for(const cells of values){
+  const tr=body.insertRow()
+  cells.forEach((v,i)=>{const td=tr.insertCell();td.textContent=v;if(colors.includes(i)&&v!='–')td.className=String(v).startsWith('-')?'down':'up'})
+ }
+ if(!values.length)body.insertRow().insertCell().textContent='Noch keine auswertbaren Beobachtungen'
+ scroll.replaceChildren(t);if(!box.firstChild)box.append(scroll)
+}
+function metrics(){
+ if(!data)return
+ const d=data,r=d.results[el('period').value]||d.results.training
+ const advantage=a=>a.pairs?(a.paired-a.control)/a.pairs:null
+ const items=[...d.names,...d.follow].map(name=>{
+  const a=r.signals[name+'|'+h]||{}
+  return [name,a.n||0,pct(a.gross/a.n),pct(a.net/a.n),pct(a.stress/a.n),pct(a.wins/a.n),a.pairs||0,pct(a.control/a.pairs),pct(advantage(a)),a.margin!=null?pct(a.edge)+' ± '+pct(a.margin):'–']
+ })
+ table('signals',['Hypothese','Anzahl','Brutto','Netto','Stress','Treffer','Paare','Zufall','Vorsprung','Tagesmittel ± Intervall'],items,[3,4,8])
+ table('groups',['Bedingung','Anzahl','Netto','Stress','Treffer','Paare','Vorsprung'],Object.entries(r.groups).sort().map(([k,a])=>[k,a.n,pct(a.net/a.n),pct(a.stress/a.n),pct(a.wins/a.n),a.pairs,pct(advantage(a))]),[2,3,6])
+ table('models',['Filter','Prognosen','Ausgewählt','Netto je Signal','Ohne Filter','Differenz','Brier-Score'],Object.entries(r.models).map(([k,a])=>[k,a.n,a.accepted,pct(a.net/a.n),pct(a.control/a.n),pct(advantage(a)),f(a.brier/a.n)]),[3,5])
+ table('exits',['Variante','Anzahl','Netto','Zeitausstieg','Differenz'],Object.entries(r.exits).map(([k,a])=>[k==='trail'?'Nachlaufstopp 0,2 %':'Ziel +0,3 % / Stopp −0,2 %',a.n,pct(a.net/a.n),pct(a.control/a.n),pct(advantage(a))]),[2,4])
+}
+for(const [v,label] of [[5,'5 s'],[30,'30 s'],[60,'1 min'],[300,'5 min'],[900,'15 min']]){
+ const btn=document.createElement('button');btn.textContent=label;btn.setAttribute('aria-pressed',v===h)
+ btn.onclick=()=>{h=v;for(const b of el('tabs').children)b.setAttribute('aria-pressed',b===btn);metrics()}
+ el('tabs').append(btn)
+}
+el('period').onchange=metrics
+function render(d){
+ if(!d.results)return
+ data=d
+ const venues=Object.entries(d.venues)
+ write('status','Stand '+stamp(d.updated))
+ const cards=[['Bybit-Märkte',d.markets],['Externe Kurse',venues.filter(([,v])=>v.fresh).length+' / 4'],['Ereignisse',d.events],['In Beobachtung',d.pending],['Konten',d.accounts.length+' / 17']]
+ el('cards').replaceChildren(...cards.map(([name,value])=>{const a=document.createElement('article'),b=document.createElement('b');a.textContent=name;b.textContent=value;a.append(b);return a}))
+ for(const opt of el('period').options){if(d.results[opt.value]&&opt.disabled){opt.disabled=false;opt.textContent=opt.textContent.split(' ·')[0]}}
+ write('stage',d.phase==='training'?'Woche 1 · Datensammlung':d.results.blind?'Prüfzeitraum freigegeben':'Unabhängige Prüfung · Ergebnisse gesperrt')
+ el('progress').value=Math.min(1,(d.updated-d.start)/(d.unlock-d.start))
+ write('schedule','Start '+stamp(d.start)+' · Trainingsende '+stamp(d.trainEnd)+' · Freigabe '+stamp(d.unlock))
+ const lost=['lab','market'].filter(k=>!d.sources[k]||d.updated-d.sources[k]>20000)
+ write('warning',Date.now()-d.updated>20000||d.markets<20?'Daten veraltet':lost.length?'Quelle nicht aktuell · '+lost.join(', '):'')
+ write('sample',d.missing+' abgeschlossene Beobachtungen ohne vollständiges 5-Minuten-Paar · '+d.gaps+' Zeitlücken im Scanner. Unvollständige Kontrollen fließen nicht in den Vorsprung ein.')
+ write('agreement',d.cross?'Bestätigter Impuls · '+pct(d.cross):'Kein bestätigter Impuls. Mindestens zwei aktuelle Börsen und eine Mehrheit müssen dieselbe Richtung mit mindestens 0,05 % Bewegung zeigen.')
+ table('feeds',['Börse','BTC','10 Sekunden','Empfangsdifferenz','Status','Updates','Neuversuche'],venues.map(([k,a])=>[k,f(a.px||null,2),pct(a.change),a.stamp?(a.received-a.stamp)+' ms':'–',a.fresh?'Aktuell':'Wartet',a.count,a.retries]),[2])
+ table('recent',['Zeit','Markt','Hypothese','Richtung','Logit / RF / LGBM'],[...d.recent].reverse().map(e=>[stamp(e.t),e.symbol,e.name,e.side>0?'Long':'Short',e.pred.map(pct).join(' / ')||'–']))
+ write('ml',d.ml+' · Logistische Regression, Random Forest und LightGBM. Einmaliges Training auf bis zu 50.000 Beobachtungen der ersten sieben Tage mit 30 Minuten Sicherheitsabstand. Mindestens 300 Ergebnisse und 30 je Klasse. '+(d.training?d.training+' Trainingsbeispiele. ':'')+'Keine Orderfreigabe.')
+ write('auditInfo',d.positions+' offene Positionsbeine · '+d.incomplete+' unvollständige Beobachtungen oder Journallücken · bis zu 2.000 abgeschlossene Beine seit Start.')
+ table('audit',['Konto','Beine','Ø MFE','Ø MAE','Zeit zum Hoch','Realisiert','Nachlauf'],d.audit.map(a=>[a.name,a.n,pct(a.mfe),pct(a.mae),f(a.peak,0)+' s',pct(a.actual),pct(a.after)]),[5,6])
+ table('accounts',['Konto','Netto in USDT','30 Tage','Abstand zum Ziel'],d.accounts.map(a=>[a.name,f(a.net),pct(a.return),pct(a.return==null?null:a.return-d.target)]),[2,3])
+ metrics()
+}
+async function refresh(){try{const r=await fetch('/alpha',{cache:'no-store'});render(await r.json())}catch{write('status','Keine aktuellen Daten verfügbar')}finally{setTimeout(refresh,5000)}}
+refresh()
+</script></body></html>
