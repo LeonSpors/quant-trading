@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Server,
   Settings,
+  ChartColumnIncreasing,
   LogOut,
   ChevronDown,
   Info,
@@ -53,6 +54,7 @@ const pages = [
   "Risiko",
   "System",
   "Einstellungen",
+  "Profitability",
 ];
 const icons = [
   LayoutDashboard,
@@ -64,6 +66,7 @@ const icons = [
   ShieldCheck,
   Server,
   Settings,
+  ChartColumnIncreasing,
 ];
 const paths = [
   "overview",
@@ -75,6 +78,7 @@ const paths = [
   "risk",
   "system",
   "settings",
+  "profitability",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -90,7 +94,7 @@ const route = () =>
 const cash = (x, n = 2) => (Number.isFinite(x) ? num(x, n) + " $" : "—");
 const num = (x, n = 2) =>
   Number.isFinite(x)
-    ? x.toLocaleString("de-DE", {
+    ? (Math.abs(x) < 0.5 * 10 ** -n ? 0 : x).toLocaleString("de-DE", {
         minimumFractionDigits: n,
         maximumFractionDigits: n,
       })
@@ -98,10 +102,14 @@ const num = (x, n = 2) =>
 const pct = (x, n = 2) => (Number.isFinite(x) ? num(x * 100, n) + " %" : "—");
 const signed = (x) =>
   Number.isFinite(x) ? (
-    <span className={x > 0 ? "up" : x < 0 ? "down" : ""}>
-      {x > 0 ? "+" : ""}
-      {pct(x)}
-    </span>
+    Math.abs(x) < 0.00005 ? (
+      pct(0)
+    ) : (
+      <span className={x > 0 ? "up" : x < 0 ? "down" : ""}>
+        {x > 0 ? "+" : ""}
+        {pct(x)}
+      </span>
+    )
   ) : (
     "—"
   );
@@ -122,6 +130,7 @@ const keys = [
   "/alpha",
   "/research",
   "/single/state",
+  "/profit",
 ];
 function useFeed() {
   const [data, set] = useState<any>({}),
@@ -692,6 +701,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 9) return <Profitability data={data["/profit"]} />;
   if (page === 0) {
     if (!lab) return waiting;
     const complete =
@@ -1338,6 +1348,7 @@ function Dashboard({ page, tab, data }) {
                   "Alpha",
                   "Forschung",
                   "Einzelkonto",
+                  "Profitability",
                 ][i],
                 !x
                   ? "Offline"
@@ -1453,7 +1464,7 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{pages.map((_, i) => link(i))}</nav>
+        <nav>{[0, 9, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1480,7 +1491,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 1, 2, 3].map(link)}
+        {[0, 9, 1, 2].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1488,7 +1499,7 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{pages.map((_, i) => link(i))}</nav>
+          <nav>{[0, 9, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         </Modal>
       )}
     </>
@@ -1500,3 +1511,259 @@ window.addEventListener("pageshow", (e) => {
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 createRoot(document.getElementById("root")!).render(<App />);
+function Waterfall({ x }) {
+  const amounts = [
+    x.gross,
+    -x.maker,
+    -x.taker,
+    -x.slip,
+    -x.funding,
+    -x.ops,
+    x.net,
+  ];
+  const labels = [
+    "Brutto",
+    "Maker",
+    "Taker",
+    "Ausführung",
+    "Funding",
+    "Betrieb",
+    "Netto",
+  ];
+  let balance = 0;
+  const segments = amounts.map((v, i) => {
+    const start = i === 6 ? 0 : balance;
+    balance = start + v;
+    return [start, balance];
+  });
+  const low = Math.min(...segments.flat(), 0),
+    high = Math.max(0, ...segments.flat());
+  const at = (v) => ((v - low) / Math.max(high - low, 0.01)) * 100;
+  return (
+    <section>
+      <div className="head">
+        <h2>Gewinn und Kosten</h2>
+        <span>USD</span>
+      </div>
+      {segments.map(([a, b], i) => (
+        <div className="cascade" key={i}>
+          <span>{labels[i]}</span>
+          <div>
+            <i style={{ left: at(0) + "%" }} />
+            <b
+              style={{
+                left: at(Math.min(a, b)) + "%",
+                width: Math.abs(at(b) - at(a)) + "%",
+                background: amounts[i] >= 0 ? "#34d399" : "#fb7185",
+              }}
+            />
+          </div>
+          <strong>{num(amounts[i], 4)}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
+function Funnel({ x }) {
+  const labels = [
+    "Signale",
+    "Akzeptiert",
+    "Orders",
+    "Ausgeführt",
+    "Geschlossen",
+    "Profitabel",
+  ];
+  return (
+    <section>
+      <div className="head">
+        <h2>Signalverlauf</h2>
+        <span>{pct(x.fills / x.orders)} Fills</span>
+      </div>
+      {[x.signals, x.accepted, x.orders, x.fills, x.closed, x.wins].map(
+        (v, i) => (
+          <div className="cascade funnel" key={i}>
+            <span>{labels[i]}</span>
+            <div>
+              <b style={{ width: (100 * v) / Math.max(1, x.signals) + "%" }} />
+            </div>
+            <strong>{v}</strong>
+          </div>
+        ),
+      )}
+    </section>
+  );
+}
+function Profitability({ data: p }) {
+  const [group, change] = useState("Ausführung"),
+    [selected, pick] = useState(0),
+    [stage, show] = useState(""),
+    [stress, scenario] = useState(false);
+  if (!p) return <section className="empty">Daten ausstehend</section>;
+  const period = p.periods.find((x) => x.name === stage) || p.periods.at(-1);
+  const variants = period.rows.filter((x) => x.group === group);
+  const ref = variants[selected] || variants[0];
+  const x = stress ? ref.stress : ref;
+  const hurdle = ref.capital * p.goal;
+  const progress = x.realized / hurdle;
+  const groups = [...new Set(p.registry.map((v) => v.group))];
+  const info = (
+    <Facts
+      obj={{
+        Start: date(p.start),
+        Freigabe: date(p.release),
+        "Korrigierte Vergleiche": p.trials,
+        Tagesblöcke: 15,
+        Zielbasis: "Realisierter Nettoertrag",
+        "Uhrkorrektur (ms)": p.clock,
+        Kontrolle: "Gepaart je Familie · 2-Tage-Blöcke",
+        Mindestabdeckung: "99 %",
+        Mindestabschlüsse: 20,
+        Stress: "Doppelte Gebühren · 1,5 s · 4 bp",
+        Betrieb: "12 USD pro Jahr",
+        Freigaberegel: "Drei positive Zeiträume · manuelle Prüfung",
+        Spot: p.spot,
+        Perpetuals: p.linear,
+        Minuten: period.samples,
+        Lücken: period.gaps,
+        Unterbrechungen: period.invalid,
+        Protokoll: p.sha,
+      }}
+    />
+  );
+  return (
+    <>
+      <div className="profit-head">
+        <Tabs
+          items={groups}
+          value={group}
+          set={(g) => {
+            change(g);
+            pick(0);
+          }}
+        />
+        <span className={p.sealed || p.gap ? "warn" : "up"}>
+          {p.gap ? "Datenlücke" : p.phase}
+          {p.sealed ? " · versiegelt" : ""}
+        </span>
+      </div>
+      <div className="profit-head">
+        <select
+          aria-label="Experiment"
+          value={ref.id}
+          onChange={(e) =>
+            pick(variants.findIndex((v) => v.id === e.target.value))
+          }
+        >
+          {variants.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Zeitraum"
+          value={period.name}
+          onChange={(e) => show(e.target.value)}
+        >
+          {p.periods.map((v) => (
+            <option key={v.name}>{v.name}</option>
+          ))}
+        </select>
+        <Tabs
+          items={["Basis", "Stress"]}
+          value={stress ? "Stress" : "Basis"}
+          set={(v) => scenario(v === "Stress")}
+        />
+      </div>
+      <Metrics
+        items={[
+          ["Kontostand", cash(x.balance), Wallet],
+          ["Netto", signed(x.return), ChartNoAxesCombined],
+          ["Realisiert", cash(x.realized, 3), ArrowLeftRight],
+          ["Max. Drawdown", pct(x.dd), TrendingDown],
+        ]}
+      />
+      <section className="goal">
+        <div className="head">
+          <h2>30-Tage-Ziel · {pct(p.goal)}</h2>
+          <strong>{cash(Math.max(0, hurdle - x.realized))} offen</strong>
+        </div>
+        <div>
+          <progress
+            aria-label="Zielerreichung"
+            value={Math.max(0, Math.min(progress, 1))}
+            max={1}
+          />
+          <span>{pct(progress, 1)}</span>
+        </div>
+      </section>
+      <div className="profit-pair">
+        <Waterfall x={x} />
+        <Funnel x={x} />
+      </div>
+      <Grid
+        title={group + " · " + period.name}
+        labels="Variante|Netto|Brutto|Stress netto|Trades|Max. DD|Status"
+        info={info}
+        rows={variants.map((v) => ({
+          title: v.name,
+          order: [
+            v.name,
+            v.return,
+            v.gross / v.capital,
+            v.stress.return,
+            v.closed,
+            v.dd,
+          ],
+          cells: [
+            v.name,
+            signed(v.return),
+            pct(v.gross / v.capital),
+            signed(v.stress.return),
+            v.closed,
+            pct(v.dd),
+            v.verdict || (v.open ? "Offen" : "Aktiv"),
+          ],
+          extra: (
+            <Facts
+              obj={{
+                Kapital: cash(v.capital),
+                Treffer: pct(v.wins / v.closed),
+                Teilfüllungen: v.partial,
+                Verpasst: v.misses,
+                "Zu klein": v.small,
+                "Verpasster Gewinn": cash(v.missed, 4),
+                "Vermiedener Verlust": cash(v.avoided, 4),
+                "Ungünstige Fills": v.adverse,
+                "Taker-Ersatz": v.forced,
+                "Ø MFE": pct(v.mfe),
+                "Ø MAE": pct(v.mae),
+                "BTC-Beta": num(v.beta, 3),
+                Korrelation: num(v.correlation, 3),
+                "p korrigiert": num(v.adjusted, 5),
+              }}
+            />
+          ),
+          raw: v,
+        }))}
+      />
+      <Grid
+        title="Experimentregister"
+        labels="Experiment|Status|Gruppe|Beobachtung|Blindtest|Replikation"
+        limit={30}
+        info={info}
+        tools={p.release ? <span>Freigabe · {date(p.release)}</span> : null}
+        rows={p.registry.map((v) => ({
+          raw: v,
+          title: v.name,
+          cells: [
+            v.name,
+            v.status,
+            v.group,
+            ...[0, 1, 2].map((j) => v.results[j] || "—"),
+          ],
+        }))}
+      />
+    </>
+  );
+}

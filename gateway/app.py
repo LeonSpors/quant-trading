@@ -24,11 +24,20 @@ PAGES = {
     "/alpha.html",
     "/single",
 }
-STREAMS = ("/state", "/market", "/mission", "/alpha", "/research", "/single/state")
+STREAMS = (
+    "/state",
+    "/market",
+    "/mission",
+    "/alpha",
+    "/research",
+    "/single/state",
+    "/profit",
+)
 COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/profit": ("profit", 8770, "/profit"),
     "/mission": ("mission", 8769, "/mission"),
     "/mission.html": ("mission", 8769, "/mission.html"),
     "/alpha": ("alpha", 8768, "/alpha"),

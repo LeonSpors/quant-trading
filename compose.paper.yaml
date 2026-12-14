@@ -106,7 +106,30 @@ services:
       timeout: 6s
       retries: 3
       start_period: 60s
+  profit:
+    build:
+      context: ./code
+      dockerfile: Profit.Dockerfile
+    ports:
+      - "127.0.0.1:8770:8770"
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - profit_v1_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time,urllib.request; s=json.load(urllib.request.urlopen('http://127.0.0.1:8770/profit',timeout=4)); assert time.time()-s['updated']/1000<20"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
 volumes:
+  profit_v1_data:
   mission_data:
   alpha_data:
   market_data:
