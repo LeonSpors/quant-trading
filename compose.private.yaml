@@ -1,0 +1,43 @@
+services:
+  simulator:
+    ports: !reset []
+    labels:
+      traefik.enable: "false"
+  lab:
+    ports: !reset []
+    labels:
+      traefik.enable: "false"
+  gateway:
+    build: ./gateway
+    environment:
+      PRIVATE_HOST: ${PRIVATE_HOST:?Set private hostname}
+    restart: unless-stopped
+    networks: [default, ingress]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [verifier]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; assert u.urlopen(u.Request('http://127.0.0.1:8080/login',headers={'Host':os.environ['PRIVATE_HOST']}),timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${INGRESS_NETWORK:?Set proxy network}
+      traefik.http.routers.quant-private.entrypoints: websecure
+      traefik.http.routers.quant-private.rule: Host(`${PRIVATE_HOST:?Set private hostname}`)
+      traefik.http.routers.quant-private.tls: "true"
+      traefik.http.routers.quant-private.middlewares: quant-privacy
+      traefik.http.middlewares.quant-privacy.headers.customresponseheaders.X-Robots-Tag: "noindex, nofollow, noarchive, nosnippet, noimageindex"
+      traefik.http.middlewares.quant-privacy.headers.customresponseheaders.Cache-Control: "private, no-store, max-age=0"
+      traefik.http.services.quant-private.loadbalancer.server.port: "8080"
+networks:
+  ingress:
+    external: true
+    name: ${INGRESS_NETWORK:?Set proxy network}
+secrets:
+  verifier:
+    file: /opt/quant-private/verifier

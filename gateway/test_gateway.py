@@ -1,0 +1,65 @@
+import secrets
+import unittest
+from unittest.mock import patch
+
+from gateway.app import COOKIE, ROUTES, TTL, create_app, password_hash
+
+ORIGIN = "https://private.example"
+
+
+class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        salt = secrets.token_bytes(16)
+        self.password = secrets.token_urlsafe(27)
+        self.client = create_app(
+            (salt + password_hash(self.password, salt)).hex(), host="private.example"
+        ).test_client()
+
+    def post(self, path="/login", password=None, origin=ORIGIN):
+        return self.client.post(
+            path,
+            base_url=ORIGIN,
+            headers={"Origin": origin},
+            data={"password": password or self.password},
+        )
+
+    def test_public_surface(self):
+        with patch("gateway.app.fetch") as backend:
+            for path in [*ROUTES, "/unknown", "/sitemap.xml", "/login", "/robots.txt"]:
+                response = self.client.get(path, base_url=ORIGIN)
+                self.assertIn("noindex", response.headers["X-Robots-Tag"])
+                self.assertIn("no-store", response.headers["Cache-Control"])
+                self.assertNotIn(b"trading", response.data.lower())
+                if path not in ("/login", "/robots.txt"):
+                    self.assertEqual(response.status_code, 303)
+                    self.assertEqual(response.location, "/login")
+            backend.assert_not_called()
+
+    def test_session_and_logout(self):
+        self.assertEqual(self.post(origin="https://invalid.example").status_code, 403)
+        self.assertEqual(self.post(password="wrong").status_code, 401)
+        result = self.post()
+        self.assertEqual(result.status_code, 303)
+        for value in (COOKIE, "Secure", "HttpOnly", "SameSite=Strict"):
+            self.assertIn(value, result.headers["Set-Cookie"])
+        cookie = self.client.get_cookie(COOKIE, domain="private.example")
+        with patch("gateway.app.fetch", return_value="private"):
+            for path in ROUTES:
+                r = self.client.get(path, base_url=ORIGIN)
+                self.assertEqual(r.data, b"private")
+                self.assertIn("noindex", r.headers["X-Robots-Tag"])
+            self.post("/logout")
+            self.client.set_cookie(COOKIE, cookie.value, domain="private.example")
+            self.assertEqual(self.client.get("/", base_url=ORIGIN).status_code, 303)
+
+    def test_expiry_and_limit(self):
+        with patch("gateway.app.time.monotonic", return_value=42):
+            self.post()
+        with patch("gateway.app.time.monotonic", return_value=TTL + 43):
+            self.assertEqual(
+                self.client.get("/state", base_url=ORIGIN).status_code, 303
+            )
+        with patch("gateway.app.password_hash", return_value=b"invalid"):
+            for _ in range(10):
+                self.assertEqual(self.post().status_code, 401)
+            self.assertEqual(self.post().status_code, 429)

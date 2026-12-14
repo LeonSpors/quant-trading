@@ -1,0 +1,37 @@
+# Private dashboard
+
+The optional Compose override removes host port bindings from both paper
+services. Only the gateway joins the existing Traefik network. Use a recent
+Compose version with support for !reset. Configure the HTTPS entry point
+and certificate on the proxy, and redirect HTTP to HTTPS.
+
+Set PRIVATE_HOST to the exact lowercase hostname and INGRESS_NETWORK to
+the proxy network in the deployment environment. Use both Compose files
+for every server operation.
+
+The verifier file at /opt/quant-private/verifier contains the hex encoding
+of a random 16-byte salt followed by the 64-byte scrypt digest. Provision
+it from a trusted terminal outside the checkout. Use a unique random
+password stored in a password manager.
+
+```sh
+python -c 'from getpass import getpass; from secrets import token_bytes; from gateway.app import password_hash; s=token_bytes(16); p=getpass(); assert len(p)>=24; print((s+password_hash(p,s)).hex())'
+```
+
+Restrict the parent directory to the administrator and grant only container
+UID 10001 read access to the file. Recreate the gateway after rotation.
+One process holds opaque sessions in memory for up to twelve hours.
+Restarting it invalidates all sessions. The single account has a shared
+limit of ten failed attempts in five minutes. The gateway accepts same-origin
+form posts and adds no-store and noindex headers. Only the sign-in form
+and robots policy are public.
+
+```sh
+docker compose -f compose.paper.yaml -f compose.private.yaml up -d --build --wait
+```
+
+Run the gateway tests from the project root with Flask installed.
+
+```sh
+python -m unittest gateway.test_gateway
+```
