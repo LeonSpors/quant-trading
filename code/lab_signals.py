@@ -186,6 +186,7 @@ def refresh(now, since):
         rows = list(pool.map(download, SYMBOLS))
     return {
         "at": now,
+        "prices": {k: m["prices"] for k, (m, _) in zip(SYMBOLS, rows)},
         "choices": choose({k: m for k, (m, _) in zip(SYMBOLS, rows)}),
         "specs": {k: s for k, (_, s) in zip(SYMBOLS, rows)},
     }

@@ -107,3 +107,52 @@ monitoring requires the machine, Docker and network to stay available.
 
 For tests use Python 3.12 with websockets 16.1.1 and run
 `python -m unittest discover -s code -p test_lab.py`.
+
+## Daily research
+
+Open [research and daily reports](http://127.0.0.1:8766/research.html)
+or read the JSON at /research. The lab records each UTC day in its own SQLite
+volume and shows the latest 30 reports. Each report ranks all ten accounts
+by change in net liquidation estimate, including open positions, fees,
+funding and the assumed monthly overhead. The first partial day starts at
+100. Without a prior close, later partial days use the first available mark.
+The drawdown uses minute samples. A missing prior close, missing minutes
+or stale marks disqualify the day. Maker minus taker includes missed fills.
+Fee savings are reported separately.
+
+Keep Docker running continuously. The worker recovers missed reports on
+restart. From 00:05 UTC it runs one search per UTC date, retrying failures
+every minute. It skips missed historical searches. Reports and successful
+studies survive restarts. A stale study cannot trigger a switch.
+
+The daily search cycles through 1%, 2% and 3% thresholds for trend,
+breakout and reversal rules. It evaluates 24 combinations of four lookbacks
+and two stop multipliers, then six variations around the training winner.
+An exact duplicate of the incumbent is skipped. Training ranks candidates
+with at least 15 entries first, then by net return minus maximum drawdown.
+Only that winner is eligible for the subsequent comparison.
+
+Each replay starts with 100 USDT. The 90-day training sample and following
+45-day test use separate balances. The continuous 135-day run also carries
+positions and risk state across the split. Daily signals use completed 4h
+bars and trade at the following open. Replay uses taker fees of 5.5 bp
+and 2 bp slippage per side, or 9.5 bp slippage under stress, historical
+funding rates at approximate prices and current contract limits. Stops
+check the adverse extreme before trailing at the close. Actual intrabar
+paths, depth and queue position are unknown. Gross adds costs back to
+the same fills. The eight present-day contracts introduce selection and
+survivorship bias. Repeated overlapping windows and multiple comparisons
+can inflate apparent performance.
+
+Only pair 1 may change, after seven complete days under the same rule with
+average paired growth below the compounded 0.2% daily target. The winner
+must be profitable in training, the full run and stress, beat the incumbent
+in testing, reach 0.2% geometric daily net with at least ten test entries
+and stay below 15% drawdown in every window. Both accounts must be running,
+flat and free of pending orders. The change is journaled and used at the next
+daily decision. The four control pairs and existing stops remain in place.
+
+Optional Telegram summaries are disabled by default. To opt in, set
+LAB_TELEGRAM=1, TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the process
+environment before starting the lab. Delivery is best effort once per
+latest completed report. Keep credentials outside the repository.

@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+import lab_daily
 from lab_book import Book, match
 from lab_engine import Lab, initial
 from lab_signals import QUARTER, SYMBOLS, refresh
@@ -33,6 +34,7 @@ class Database:
         CREATE TABLE IF NOT EXISTS events(payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS points(slot INTEGER PRIMARY KEY,t INTEGER,values_json TEXT);
         """)
+        self.db.executescript(lab_daily.SCHEMA)
         row = self.db.execute("SELECT payload FROM current WHERE id=1").fetchone()
         self.state = (
             json.loads(row[0])
@@ -69,6 +71,12 @@ class Database:
             )
             if self.state["connected"]:
                 t = self.state["updated"]
+                if any(a["last"] != t for a in self.lab.accounts):
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO gaps VALUES(?)", (t // 60000,)
+                    )
+                else:
+                    self.db.execute("DELETE FROM gaps WHERE slot=?", (t // 60000,))
                 self.db.execute(
                     "INSERT OR REPLACE INTO points VALUES(?,?,?)",
                     (t // 60000, t, json.dumps([a["net"] for a in self.lab.accounts])),
@@ -122,13 +130,17 @@ def dashboard(path):
                 finally:
                     db.close()
                 return
-            if self.path not in ("/", "/state"):
+            if self.path not in ("/", "/state", "/research", "/research.html"):
                 return self.send_error(404)
-            html = self.path == "/"
+            html = self.path in ("/", "/research.html")
             data = (
-                Path(__file__).with_name("lab.html").read_bytes()
+                Path(__file__)
+                .with_name("lab.html" if self.path == "/" else "research.html")
+                .read_bytes()
                 if html
-                else json.dumps(snapshot(path)).encode()
+                else json.dumps(
+                    snapshot(path) if self.path == "/state" else lab_daily.view(path)
+                ).encode()
             )
             self.send_response(200)
             self.send_header(
@@ -266,7 +278,11 @@ def run_stream(db, pool):
                     state["probe_minute"] = now // 60000
             if state["probe"] and now >= state["probe"]["expires"]:
                 state["probe"] = None
-            lab.tick(now, books, model, db.path.with_suffix(".halt").exists())
+            halt = db.path.with_suffix(".halt").exists()
+            if model and model.get("checked") != now // 60000:
+                lab_daily.adapt(db, model, now, halt)
+                model["checked"] = now // 60000
+            lab.tick(now, books, model, halt)
             if lab.events or mono - last_save > 3:
                 db.save()
                 last_save = mono
@@ -283,6 +299,7 @@ def main():
         ThreadingHTTPServer((args.host, 8766), dashboard(args.db)) as http,
         ThreadPoolExecutor(1) as pool,
     ):
+        Thread(target=lab_daily.worker, args=(args.db,), daemon=True).start()
         Thread(target=http.serve_forever, daemon=True).start()
         while True:
             try:
