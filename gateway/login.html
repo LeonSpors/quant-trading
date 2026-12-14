@@ -1,21 +1,107 @@
 <!doctype html>
-<html lang="de"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
-<title>Anmelden</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 30% 0,#152833,#0b111a 65%);color:#edf4fa;font:16px/1.5 system-ui}
-main{width:min(90vw,390px);background:#111c29;border:1px solid #293b4e;border-radius:20px;padding:36px;box-shadow:0 24px 70px #0003}
-svg{color:#6be1c8}h1{font-size:27px;letter-spacing:-.03em;margin:20px 0}
-label{color:#b7c8da;font-size:14px}input,button{width:100%;padding:13px;border-radius:9px;font:inherit}
-input{margin-top:7px;background:#0b111a;color:inherit;border:1px solid #44576c}
-:focus-visible{outline:2px solid #6be1c8;outline-offset:3px}button{background:#6be1c8;color:#071b1c;font-weight:650;border:0;cursor:pointer;margin-top:20px}
-button:hover{background:#90efdb}p{color:#ffa798;margin:10px 0 0;font-size:14px}p:empty{display:none}
-</style></head>
-<body><main><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
-<h1>Anmelden</h1><form action="/login" method="post">
-<label for="password">Passwort</label>
-<input id="password" type="password" name="password" required autocomplete="current-password" maxlength="256">
-<p role="alert">{{error}}</p><button>Anmelden</button>
-</form></main></body></html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Anmelden</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #09090b;
+        color: #fafafa;
+        font: 15px system-ui;
+      }
+      main {
+        width: min(90vw, 370px);
+        padding: 32px;
+        background: #111113;
+        border: 1px solid #27272a;
+        border-radius: 20px;
+      }
+      svg {
+        color: #aaaaff;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: -1px;
+        margin: 18px 0 28px;
+      }
+      label {
+        color: #ccc;
+        font-size: 14px;
+      }
+      input,
+      button {
+        width: 100%;
+        border-radius: 9px;
+        font: inherit;
+        font-size: 16px;
+        padding: 13px;
+        border: 1px solid #36363b;
+      }
+      input {
+        background: #09090b;
+        color: white;
+        margin-top: 8px;
+      }
+      button {
+        background: #aaaaff;
+        color: #111126;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 22px;
+        border: none;
+      }
+      button:hover {
+        background: #bcbcff;
+      }
+      :focus-visible {
+        outline: 2px solid #818cf8;
+        outline-offset: 3px;
+      }
+      p {
+        color: #fb7185;
+      }
+      p:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg
+        width="35"
+        height="35"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <rect x="4" y="10" width="16" height="12" rx="3" />
+        <path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2" />
+      </svg>
+      <h1>Anmelden</h1>
+      <form action="/login" method="post">
+        <label for="password">Passwort</label
+        ><input
+          id="password"
+          type="password"
+          name="password"
+          required
+          autocomplete="current-password"
+          maxlength="256"
+        />
+        <p role="alert">{{error}}</p>
+        <button>Anmelden</button>
+      </form>
+    </main>
+  </body>
+</html>

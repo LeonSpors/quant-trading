@@ -1,8 +1,10 @@
 import secrets
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from gateway.app import COOKIE, ROUTES, TTL, create_app, password_hash
+from gateway.app import COOKIE, PAGES, ROUTES, TTL, create_app, password_hash
 
 ORIGIN = "https://private.example"
 
@@ -25,7 +27,19 @@ class GatewayTests(unittest.TestCase):
 
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
-            for path in [*ROUTES, "/unknown", "/sitemap.xml", "/login", "/robots.txt"]:
+            for path in [
+                *ROUTES,
+                "/assets/app.js",
+                "/stream",
+                "/app.webmanifest",
+                "/sw.js",
+                "/icon192.png",
+                "/icon512.png",
+                "/unknown",
+                "/sitemap.xml",
+                "/login",
+                "/robots.txt",
+            ]:
                 response = self.client.get(path, base_url=ORIGIN)
                 self.assertIn("noindex", response.headers["X-Robots-Tag"])
                 self.assertIn("no-store", response.headers["Cache-Control"])
@@ -63,3 +77,27 @@ class GatewayTests(unittest.TestCase):
             for _ in range(10):
                 self.assertEqual(self.post().status_code, 401)
             self.assertEqual(self.post().status_code, 429)
+
+    def test_private_shell(self):
+        self.post()
+        with (
+            TemporaryDirectory() as folder,
+            patch("gateway.app.DIST", Path(folder)),
+            patch("gateway.app.HTTPConnection") as backend,
+        ):
+            root = Path(folder)
+            (root / "assets").mkdir()
+            (root / "index.html").write_text("shell")
+            (root / "assets/app.js").write_text("private")
+            for path in PAGES | {"/assets/app.js"}:
+                with self.client.get(path, base_url=ORIGIN) as response:
+                    self.assertEqual(
+                        response.data, b"shell" if path in PAGES else b"private"
+                    )
+                    self.assertIn("noindex", response.headers["X-Robots-Tag"])
+                    self.assertIn("no-store", response.headers["Cache-Control"])
+            self.assertEqual(
+                self.client.get("/assets/../index.html", base_url=ORIGIN).status_code,
+                404,
+            )
+            backend.assert_not_called()
