@@ -17,6 +17,8 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/mission": ("mission", 8769, "/mission"),
+    "/mission.html": ("mission", 8769, "/mission.html"),
     "/alpha": ("alpha", 8768, "/alpha"),
     "/alpha.html": ("alpha", 8768, "/alpha.html"),
     "/market": ("market", 8767, "/market"),
@@ -47,7 +49,19 @@ def fetch(path):
         if upstream.status != 200:
             return "", 502
         data = upstream.read()
-        if target in ("/", "/research.html", "/market.html", "/alpha.html"):
+        if target in (
+            "/",
+            "/research.html",
+            "/market.html",
+            "/alpha.html",
+            "/mission.html",
+        ):
+            if host != "mission":
+                data = data.replace(
+                    b"</header>",
+                    b'<a href="/mission.html">Mission Control</a></header>',
+                    1,
+                )
             if host in ("lab", "market"):
                 data = data.replace(
                     b"</header>", b'<a href="/alpha.html">Alpha-Labor</a></header>', 1
