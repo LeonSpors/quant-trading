@@ -1,0 +1,6 @@
+*
+!discovery*.py
+!profit_tape.py
+!mission_feed.py
+!lab_book.py
+!lab_signals.py

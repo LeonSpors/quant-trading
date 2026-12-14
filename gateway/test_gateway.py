@@ -46,6 +46,34 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(ask(ORIGIN).status_code, 200)
             backend.return_value.request.assert_called_once()
 
+    def test_review_budget_and_receipt(self):
+        from gateway.app import review_once
+
+        log = []
+
+        def call(path, body=None):
+            log.append((path, body))
+            if path == "/intelligence":
+                return {
+                    "budget": {"spent": spent, "held": 100},
+                    "gap": False,
+                    "quote": True,
+                    "calls": [
+                        {"question": "Discovery W1", "usd": 42000, "status": "ok"}
+                    ],
+                }
+            if path == "/review":
+                return {"week": 0, "question": "Discovery W1"}
+            return {}
+
+        spent = 4499900
+        review_once(call)
+        self.assertEqual(len(log), 1)
+        spent = 0
+        review_once(call)
+        self.assertEqual(log[-1][0], "/receipt")
+        self.assertEqual(log[-1][1]["receipt"]["usd"], 42000)
+
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
             for path in [
