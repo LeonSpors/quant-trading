@@ -74,6 +74,33 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(log[-1][0], "/receipt")
         self.assertEqual(log[-1][1]["receipt"]["usd"], 42000)
 
+    def test_smart_review_is_private(self):
+        from gateway.app import review_once
+
+        log = []
+
+        def call(path, body=None):
+            log.append((path, body))
+            if path == "/intelligence":
+                return {
+                    "budget": {"spent": 0, "held": 0},
+                    "gap": False,
+                    "quote": True,
+                    "calls": [
+                        {"question": "Smart Money W1", "usd": 45000, "status": "ok"}
+                    ],
+                }
+            if path == "/smart/review":
+                return {"week": 0, "question": "Smart Money W1"}
+            return {}
+
+        review_once(call, smart=True)
+        self.assertEqual(log[-1][0], "/smart/receipt")
+        self.assertEqual(log[-1][1]["receipt"]["usd"], 45000)
+        self.post()
+        for path in ("/smart/receipt", "/smart/review"):
+            self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 404)
+
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
             for path in [

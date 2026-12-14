@@ -66,9 +66,31 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  smart:
+    build:
+      context: ./code
+      dockerfile: Smart.Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - smart_data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8773/smart',timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   gateway:
     build: ./gateway
     environment:
+      SMART_REVIEW: '1'
       DISCOVERY_REVIEW: '1'
       PRIVATE_HOST: ${PRIVATE_HOST:?Set private hostname}
     restart: unless-stopped
@@ -97,6 +119,7 @@ services:
 volumes:
   intelligence_data:
   discovery_data:
+  smart_data:
 networks:
   ingress:
     external: true
