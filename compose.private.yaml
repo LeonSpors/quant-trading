@@ -23,6 +23,28 @@ services:
     ports: !reset []
     labels:
       traefik.enable: "false"
+  intelligence:
+    build:
+      context: ./code
+      dockerfile: Intelligence.Dockerfile
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - intelligence_data:/data
+      - /opt/quant-private/intelligence:/run/research:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8771/intelligence',timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   gateway:
     build: ./gateway
     environment:
@@ -50,6 +72,8 @@ services:
       traefik.http.middlewares.quant-privacy.headers.customresponseheaders.X-Robots-Tag: "noindex, nofollow, noarchive, nosnippet, noimageindex"
       traefik.http.middlewares.quant-privacy.headers.customresponseheaders.Cache-Control: "private, no-store, max-age=0"
       traefik.http.services.quant-private.loadbalancer.server.port: "8080"
+volumes:
+  intelligence_data:
 networks:
   ingress:
     external: true
