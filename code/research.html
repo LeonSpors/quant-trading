@@ -8,19 +8,31 @@ h1{font-size:clamp(26px,4vw,36px);margin:32px 0 0;letter-spacing:-.03em}h2{font-
 p,small,th{color:#a7b8cc}p{margin:8px 0 14px}select,article,.scroll{background:#111c29;border:1px solid #293b4e;border-radius:12px;color:inherit}select{padding:9px}
 article{flex:1;min-width:190px;padding:16px}b{display:block;font-size:23px;margin-top:3px;font-variant-numeric:tabular-nums}
 .scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px 14px;text-align:right;border-bottom:1px solid #233244}td:first-child,th:first-child{text-align:left}th{font-size:13px;font-weight:500}tr:last-child td{border:0}tbody tr:hover{background:#192838}#decision{border-left:3px solid #e6ba71;padding:6px 12px;color:#edce9b}
+article:first-child{border-top:2px solid #6be1c8}td:first-child,th:first-child{position:sticky;left:0;background:#111c29}details{margin-top:20px}summary{cursor:pointer;color:#6be1c8}#competition td:nth-child(5),#study td:nth-child(3){white-space:normal;min-width:190px;text-align:left}#competition th:nth-child(5),#study th:nth-child(3){text-align:left}#study .scroll{max-height:520px}#study th{position:sticky;top:0;background:#192838;z-index:1}#study th:first-child{z-index:2}nav{display:flex;gap:18px;flex-wrap:wrap;margin:20px 0}
 </style></head>
 <body><header><a href="/">← Quant Trading</a><small id="status">Lade Konten …</small></header>
-<h1>Forschung &amp; Tagesberichte</h1>
+<h1>Strategielabor</h1>
 <p>Paper Trading · 10 Konten mit je 100 USDT Startkapital · Tagesziel 0,2 % netto</p>
-<section><article>Aktive Regel · Paar 1<b id="active"></b></article><article>Tests seit Start<b id="runs"></b></article><article>Zieltreffer · volle Tage<b id="hits"></b></article></section>
+<section><article>Marktphase · BTC<b id="active"></b></article><article>Varianten · Phase 6<b id="runs"></b></article><article>Zieltreffer · bis 30 Tage<b id="hits"></b></article></section>
+<nav><a href="#competition">Wettbewerb</a><a href="#results">Generationen</a><a href="#history">Entscheidungen</a><a href="#ranking">Tagesberichte</a></nav>
+<h2>Paper-Wettbewerb</h2>
+<p>Je Paar ein Maker- und ein Taker-Konto. Die Kontrolle bleibt unverändert. Neue Regeln starten erst mit zwei freien Konten.</p>
+<div id="competition"></div>
+<p id="decision"></p><p id="flow"></p>
+<section id="results"><h2>Entwicklung und Validierung</h2>
+<select id="filter" aria-label="Varianten filtern"><option value="all">Alle Varianten</option><option value="chosen">Vorgemerkt oder übernommen</option><option value="pass">Validierung bestanden</option><option value="0">Startpopulation</option><option value="1">Generation 1</option><option value="2">Generation 2</option></select></section>
+<p id="detail"></p><div id="study"></div>
+<details><summary>Wie wird ausgewählt?</summary>
+<p>Die Startpopulation kombiniert sechs Ansätze mit vier Zeitfenstern. Bis zu zwei Trainingssieger vom Vortag kommen hinzu. Zwei weitere Generationen kombinieren die besten acht Trainingsregeln und verändern je ein Merkmal. Die IDs gelten für einen Lauf. Filter, Schwelle, Stop-Faktor und Ausstieg stehen rechts in der Tabelle.</p>
+<p>90 Tage Training, anschließend 45 Tage separater Test. Stress verdoppelt die simulierten Ausführungskosten. Die Tagesrate ist geometrisch. Wiederholte Tests mit überlappenden Zeiträumen können Zufallstreffer erzeugen. Grundlage sind vierstündige Kerzen, Taker-Gebühren, Slippage, Funding und 1 USDT monatlich je Konto.</p>
+<p>Beim ersten Start dürfen zwei Trainingssieger trotz negativer Testwerte eine Paper-Probe beginnen, wenn der Gesamtlauf positiv ist und Aktivität und Rückgang die Prüfung bestehen. Für einen Ersatz gelten sieben vollständige Tage unter Ziel, ein positiver Stresstest, ein besserer Test als die bisherige Regel und mindestens 0,2 % netto pro Testtag im geometrischen Mittel. Ab drei Beobachtungen zählt das Paper-Ergebnis der Familie in der aktuellen Marktphase zu 75 %, das Training zu 25 %.</p>
+<p>Orderfluss wird mit echten Trades und zehn Buchstufen alle 15 Minuten geprüft. Es gibt dafür keinen historischen Kerzentest. Maximales Risikobudget je Einstieg im Experiment 1 %, in der Evolution 0,75 %. Verluste können darüber liegen.</p></details>
+<h2 id="history">Entscheidungen der letzten 14 Läufe</h2><div id="archive"></div>
+<details><summary>Letzte Strategiewechsel</summary><div id="changes"></div></details>
 <section><h2>Konten nach Nettorendite</h2><select id="date" aria-label="Berichtstag"></select></section>
 <p id="coverage"></p><div id="ranking"></div>
 <h2>Maker gegenüber Taker</h2><div id="pairs"></div>
 <p>Positive Differenzen sprechen für Maker. Verpasste Ausführungen und unterschiedliche Positionsverläufe beeinflussen das Ergebnis.</p>
-<h2>Strategieauswahl · Paar 1</h2><p id="decision"></p><p id="detail"></p>
-<div id="study"></div>
-<p>Sortiert nach Trainingsergebnis abzüglich maximalem Rückgang, ab 15 Einstiegen bevorzugt. Nur der Trainingssieger kann wechseln. Der Test umfasst die letzten 45 der 135 Tage. Die Tagesrate ist geometrisch, der Stresstest verdoppelt die Ausführungskosten.</p>
-<p>Vierstundenkerzen, simulierte Taker-Ausführung, Funding und 1 USDT monatlich je Konto. Überlappende Testfenster sind keine unabhängigen Nachweise. Die vier Vergleichspaare bleiben unverändert.</p>
 <a href="/research">Daten als JSON ↗</a>
 <script>
 const el=id=>document.getElementById(id), write=(id,v)=>el(id).textContent=v
@@ -28,7 +40,7 @@ const fmt=(n,d=3)=>n==null?'–':n.toLocaleString('de-DE',{minimumFractionDigits
 const pct=n=>n==null?'–':fmt(n*100)+' %', date=d=>new Date(d*86400000).toISOString().slice(0,10)
 let data
 function table(id,headers,rows,colors){
- const box=document.createElement('div'), t=document.createElement('table')
+ const previous=el(id).firstElementChild,box=document.createElement('div'), t=document.createElement('table')
  box.className='scroll';box.append(t)
  const head=t.createTHead().insertRow()
  for(const label of headers){const th=document.createElement('th');th.textContent=label;head.append(th)}
@@ -38,7 +50,7 @@ function table(id,headers,rows,colors){
   row.forEach((v,i)=>{const cell=tr.insertCell();cell.textContent=v
    if(colors.includes(i)&&v!='–')cell.className=v.startsWith('-')?'down':'up'})
  }
- el(id).replaceChildren(box)
+ const x=previous?.scrollLeft||0,y=previous?.scrollTop||0;el(id).replaceChildren(box);box.scrollTo(x,y)
 }
 function account(){
  const r=data.days.find(d=>String(d.day)===el('date').value)||data.today
@@ -55,17 +67,37 @@ function render(d){
  select.value=old;account()
  const full=d.days.filter(r=>r.complete)
  write('hits',full.reduce((n,r)=>n+r.hits,0)+' / '+full.length*10)
- write('active',d.active.kind+' · '+d.active.length/6+' Tage')
+ write('active',d.regime||'Warte auf Daten')
  write('runs',d.trials+' in '+d.runs+' Läufen')
  const s=d.study
  if(!s){write('decision','Erster Lauf ausstehend');return}
- write('decision',s.end/86400000!==d.today.day?'Heutiger Lauf ausstehend':s.blocked.length?'Kein Wechsel · '+s.blocked.join(' · '):d.changed>=s.end?'Wechsel verbucht · wirksam beim nächsten Tagessignal':'Freigegeben · wartet auf zwei freie Konten')
- write('detail','Daten bis '+date(s.end/86400000-1)+' UTC · '+s.candidates.length+' Varianten · Parameter je Regel in Tagen, Schwelle und Stop-Faktor')
- table('study',['Regel','90 T netto','45 T brutto','45 T netto','Täglich netto','Einstiege im Test','Stress netto','135 T brutto','135 T netto','Max. Rückgang (135 T)'],[s.incumbent,...s.candidates].map((x,i)=>{
- const r=x.rule
- return [(i?'#'+i:'Referenz')+' · '+r.kind+' '+r.length/6+' T / '+fmt(r.threshold*100,0)+' % / '+fmt(r.width,1),pct(x.train.net),pct(x.test.gross),pct(x.test.net),pct(x.test.daily),x.test.entries,pct(x.stress.net),pct(x.full.gross),pct(x.full.net),pct(x.full.dd)]
- }),[4])
+ const fresh=s.end/86400000===d.today.day
+ const describe=r=>r.kind+(r.length?' · '+r.length/6+' T':' · '+pct(r.pressure))
+ table('competition',['Paar','Gruppe','Aktiv','Probe Ø/Tag¹','Entscheidung','Netto M / T'],[1,2,3,4,5].map(i=>{
+  const [m,t]=d.accounts.slice(i*2-2,i*2), plan=s.plans[i], slot=d.slots[i]
+  let reason=plan?.reason||'Unverändert'
+  if(plan?.next)reason=(slot?.since>=s.end?'Übernommen · ':'Vorgemerkt · ')+describe(plan.next)+(plan.warning?' · '+plan.warning:'')
+  return [i+'M / '+i+'T',i===5?'Experiment':plan?'Evolution':'Kontrolle',m.name,plan?pct(plan.paper):'–',fresh?reason:'Lauf ausstehend',fmt(m.net,2)+' / '+fmt(t.net,2)]
+ }),[])
+ const passed=s.candidates.filter(x=>x.test.daily>=d.target).length
+ write('decision',(fresh?'':'Veralteter Lauf · ')+passed+' von '+s.candidates.length+' Varianten erreichen im 45-Tage-Test das Tagesziel. '+s.candidates.filter(x=>!x.validation).length+' bestehen die Prüfung auf Einstiege, Verluste und Rückgang.')
+ write('flow','¹ Letzte max. 7 vollständige Tage seit Wechsel, Stand des Laufs. Paar 5 · '+d.accounts[8].detail)
+ write('detail','Daten bis '+date(s.end/86400000-1)+' UTC · '+s.regime+' · '+d.prior_trials+' frühere Tests vor Phase 6')
+ variants()
+ table('archive',['UTC','Markt','Tests','Paar 1','Paar 4','Paar 5'],d.archive.map(a=>[date(a.day),a.regime,a.trials,...[1,4,5].map(i=>a.plans[i].reason+(a.plans[i].next?' · '+describe(a.plans[i].next):''))]),[])
+ table('changes',['Datum (UTC)','Paar','Bisher','Neue Regel'],d.changes.map(c=>[new Date(c.t).toISOString().slice(0,16),c.id[0],typeof c.previous==='string'?c.previous:describe(c.previous),describe(c.rule)]),[])
 }
+function variants(){
+ if(!data?.study)return
+ const s=data.study,f=el('filter').value
+ const list=s.candidates.filter(x=>f==='all'||String(x.generation)===f||f==='pass'&&!x.validation||f==='chosen'&&Object.values(s.plans).some(p=>p.next&&p.candidate===x.id))
+ if(!list.length){write('study','Keine passenden Varianten');return}
+ table('study',['ID · Ansatz','Generation','Bewertung','Test pro Tag','90 T netto','45 T brutto','45 T netto','Einstiege','Stress netto','135 T brutto','135 T netto','Max. Rückgang','Eltern','Filter','Schwelle','Stopp','Ausstieg','Paper Ø','Beobachtungen'],list.map(x=>{
+ const r=x.rule
+ return ['#'+x.id+' · '+r.kind+' '+r.length/6+' T',x.generation,[...new Set([x.reason,x.validation].filter(Boolean))].join(' · '),pct(x.test.daily),pct(x.train.net),pct(x.test.gross),pct(x.test.net),x.test.entries,pct(x.stress.net),pct(x.full.gross),pct(x.full.net),pct(x.full.dd),x.parents.join(' + ')||'–',r.filter,pct(r.kind==='Funding'?r.threshold/100:r.threshold),fmt(r.width,1),r.exit,pct(x.forward),x.samples]
+ }),[3,6,8])
+}
+el('filter').onchange=variants
 async function load(){
  try{const response=await fetch('/research');render(await response.json())}
  catch{write('status','Keine aktuellen Daten verfügbar')}

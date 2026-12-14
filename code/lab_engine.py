@@ -229,13 +229,17 @@ class Lab:
                 continue
             if (
                 a["qty"]
-                and (a["symbol"] != sym or a["qty"] * side <= 0)
+                and (
+                    a["symbol"] != sym
+                    or a["qty"] * side <= 0
+                    or choice.get("daily_exit")
+                )
                 and not self.close(a, book, now, "Wechsel")
             ):
                 continue
             self.cancel(a, now, "Neues Signal")
             a.update(decision=slot, signal=choice.copy(), detail=choice["detail"])
-            if a["qty"] or not sym:
+            if a["qty"] or not sym or choice.get("drain"):
                 continue
             if new.ask / new.bid > 1.001:
                 self.event(a, now, "Spread", symbol=sym)
@@ -245,6 +249,7 @@ class Lab:
             ref = new.ask if side > 0 else new.bid
             distance = choice["stop"]
             risk = 0.005 if a["dd"] >= 0.08 else 0.01
+            risk *= choice.get("scale", 1.0)
             size = (
                 math.floor(
                     min(3 / 1.003, risk / (distance + 0.0015))

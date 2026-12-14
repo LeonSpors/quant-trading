@@ -11,14 +11,16 @@ from datetime import UTC, datetime
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from lab_research import BASE, TARGET, features, search, signal
-from lab_signals import DAY, QUARTER
+from evolution import annotate, search
+from lab_research import TARGET
+from lab_signals import DAY
 
 LOG = logging.getLogger(__name__)
 MINUTE = 60000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reports(day INTEGER PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS studies(day INTEGER PRIMARY KEY,payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tournaments(day INTEGER PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gaps(slot INTEGER PRIMARY KEY);
 """
 
@@ -94,14 +96,17 @@ def report(db, accounts, day, now):
     ranking.sort(
         key=lambda a: a["daily"] if a["daily"] is not None else -math.inf, reverse=True
     )
-    return {
-        "day": day,
-        "complete": complete,
-        "minutes": len(rows),
-        "ranking": ranking,
-        "pairs": pairs,
-        "hits": sum(a["hit"] for a in ranking),
-    }
+    return annotate(
+        {
+            "day": day,
+            "complete": complete,
+            "minutes": len(rows),
+            "ranking": ranking,
+            "pairs": pairs,
+            "hits": sum(a["hit"] for a in ranking),
+        },
+        events,
+    )
 
 
 def recent(db, limit=30):
@@ -111,90 +116,6 @@ def recent(db, limit=30):
             "SELECT payload FROM reports ORDER BY day DESC LIMIT ?", (limit,)
         )
     ]
-
-
-def reasons(study, days, changed):
-    best = study["candidates"][0]
-    day = study["end"] // DAY
-    blocked = []
-    if (
-        len(days) < 7
-        or any(
-            not r["complete"] or r["day"] != day - 1 - i for i, r in enumerate(days[:7])
-        )
-        or changed > (day - 7) * DAY
-    ):
-        blocked.append("Sieben vollständige Tage mit derselben Strategie fehlen")
-    else:
-        rates = [
-            math.prod(
-                1 + next(a["daily"] for a in r["ranking"] if a["id"] == key)
-                for r in days[:7]
-            )
-            for key in ("1M", "1T")
-        ]
-        if sum(rates) / 2 >= (1 + TARGET) ** 7:
-            blocked.append("Paar 1 erreicht das Wochenziel")
-    if best["train"]["entries"] < 15 or best["test"]["entries"] < 10:
-        blocked.append("Zu wenige Einstiege")
-    if (
-        best["train"]["net"] <= 0
-        or best["full"]["net"] <= 0
-        or best["stress"]["net"] <= 0
-    ):
-        blocked.append("Verlust im Training, Gesamt- oder Stresstest")
-    if best["test"]["daily"] < TARGET:
-        blocked.append("Test unter 0,2 % täglich")
-    if best["test"]["net"] <= study["incumbent"]["test"]["net"]:
-        blocked.append("Bestehende Strategie im Test mindestens gleich gut")
-    if max(best[k]["dd"] for k in ("full", "train", "test", "stress")) >= 0.15:
-        blocked.append("Drawdown ab 15 %")
-    return blocked
-
-
-def adapt(db, model, now, halt):
-    if not model or model["at"] // QUARTER != now // QUARTER:
-        return
-    s = db.state
-    pair = db.lab.accounts[:2]
-    day = now // DAY
-    if (
-        not halt
-        and all(
-            a["status"] == "running"
-            and not a["qty"]
-            and not a["pending"]
-            and not a["halt"]
-            and a["until"] <= now
-            and a["decision"] == day
-            for a in pair
-        )
-        and s.get("changed", 0) < (day - 7) * DAY
-    ):
-        row = db.db.execute(
-            "SELECT payload FROM studies WHERE day=?", (day,)
-        ).fetchone()
-        if row:
-            study = json.loads(row[0])
-            if not study["blocked"] and study["incumbent"]["rule"] == s.get(
-                "active", BASE
-            ):
-                new = study["candidates"][0]["rule"]
-                s.update(active=new, changed=now)
-                for a in pair:
-                    a["name"] = f"{new['kind']} · {new['length']} × 4h"
-                    db.lab.event(
-                        a,
-                        now,
-                        "Strategiewechsel",
-                        previous=study["incumbent"]["rule"],
-                        rule=new,
-                    )
-    if "active" in s and model.get("rule") != s["active"]:
-        model["choices"][0] = signal(
-            s["active"], {k: features(p) for k, p in model["prices"].items()}
-        )
-        model["rule"] = s["active"]
 
 
 def notify(result):
@@ -244,14 +165,17 @@ def cycle(db, now, run=search):
             notify(result)
     if (
         now % DAY < 5 * MINUTE
-        or db.execute("SELECT 1 FROM studies WHERE day=?", (day,)).fetchone()
+        or db.execute("SELECT 1 FROM tournaments WHERE day=?", (day,)).fetchone()
     ):
         return
-    study = run(day * DAY, s.get("active", BASE))
-    study["blocked"] = reasons(study, recent(db, 7), s.get("changed", 0))
+    prev = db.execute(
+        "SELECT payload FROM tournaments WHERE day=?", (day - 1,)
+    ).fetchone()
+    inherited = json.loads(prev[0])["candidates"][:2] if prev else []
+    study = run(day * DAY, s.get("slots", {}), recent(db, 30), inherited)
     with db:
         db.execute(
-            "INSERT OR IGNORE INTO studies VALUES(?,?)",
+            "INSERT OR IGNORE INTO tournaments VALUES(?,?)",
             (day, json.dumps(study, allow_nan=False)),
         )
 
@@ -272,21 +196,49 @@ def view(path):
         s = state(db)
         now = int(time.time() * 1000)
         row = db.execute(
-            "SELECT payload FROM studies ORDER BY day DESC LIMIT 1"
+            "SELECT payload FROM tournaments ORDER BY day DESC LIMIT 1"
         ).fetchone()
         history = recent(db)
         return {
             "today": report(db, s["accounts"], now // DAY, now),
             "days": history,
-            "active": s.get("active", BASE),
-            "changed": s.get("changed"),
+            "slots": s.get("slots", {}),
+            "regime": s.get("regime"),
+            "accounts": [
+                {
+                    k: a[k]
+                    for k in ("id", "name", "qty", "status", "detail", "pending", "net")
+                }
+                for a in s["accounts"]
+            ],
+            "changes": [
+                json.loads(r[0])
+                for r in db.execute(
+                    "SELECT payload FROM events WHERE json_extract(payload,'$.reason')='Strategiewechsel' AND json_extract(payload,'$.id') LIKE '%M' ORDER BY rowid DESC LIMIT 20"
+                )
+            ],
+            "archive": [
+                {
+                    "day": day,
+                    "plans": json.loads(raw),
+                    "trials": count,
+                    "regime": market,
+                }
+                for day, raw, count, market in db.execute(
+                    "SELECT day,json_extract(payload,'$.plans'),json_array_length(payload,'$.candidates'),json_extract(payload,'$.regime') FROM tournaments ORDER BY day DESC LIMIT 14"
+                )
+            ],
+            "prior_trials": db.execute(
+                "SELECT sum(json_array_length(payload,'$.candidates')) FROM studies"
+            ).fetchone()[0]
+            or 0,
             "updated": s["updated"],
             "connected": s["connected"],
             "study": json.loads(row[0]) if row else None,
             "target": TARGET,
-            "runs": db.execute("SELECT count(*) FROM studies").fetchone()[0],
+            "runs": db.execute("SELECT count(*) FROM tournaments").fetchone()[0],
             "trials": db.execute(
-                "SELECT sum(json_array_length(payload,'$.candidates')) FROM studies"
+                "SELECT sum(json_array_length(payload,'$.candidates')) FROM tournaments"
             ).fetchone()[0]
             or 0,
         }

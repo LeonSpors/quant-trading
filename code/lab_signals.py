@@ -4,6 +4,7 @@ import json
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from statistics import mean, stdev
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -152,6 +153,14 @@ def choose(stats):
     return choices
 
 
+@lru_cache(maxsize=24)
+def last_rate(symbol, midnight, interval):
+    row = request("funding/history", symbol, endTime=midnight - 1, limit=1)[0]
+    if int(row["fundingRateTimestamp"]) != midnight - interval:
+        raise ValueError("Missing prior funding")
+    return float(row["fundingRate"])
+
+
 def refresh(now, since):
     def download(symbol):
         contract = request("instruments-info", symbol)[0]
@@ -174,7 +183,12 @@ def refresh(now, since):
                 end = int(rates[-1]["fundingRateTimestamp"]) - 1
             if set(events) != set(range(start, now + 1, interval)):
                 raise ValueError("Unconfirmed funding settlement")
+        try:
+            prior = last_rate(symbol, now // DAY * DAY, interval)
+        except (IndexError, KeyError, OSError, ValueError):
+            prior = None
         return metrics(symbol, now), {
+            "prior": prior,
             "step": float(lot["qtyStep"]),
             "minimum": float(lot["minNotionalValue"]),
             "min_qty": float(lot["minOrderQty"]),

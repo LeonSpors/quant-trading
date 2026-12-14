@@ -34,30 +34,32 @@ minute, expires after 30 seconds and has no effect on any account.
 
 ## Paired decisions
 
-Each pair receives the same completed-bar selection and risk rules. Timing,
+Both accounts in a pair receive the same signal and risk rules. Timing,
 filled quantity, fees, account equity and subsequent stops can differ.
 The first decision uses the latest completed data after startup. Further
 decisions follow the UTC boundaries below. Each account holds at most one
-position. If a valid position is already held, it is retained without resizing.
+position. Positions normally trail until a signal change or exit. A daily exit gene can instead close and re-enter at a decision.
 
 | Pair | Cadence | Selection |
 |---|---|---|
-| 1 | Daily | BTC, ETH, SOL or XRP with the strongest aligned seven-day momentum divided by volatility |
-| 2 | Four hours | Rank eight contracts by seven-day turnover divided by volatility, then apply momentum to the top four |
-| 3 | Four hours | Momentum among the eight only in the direction of the BTC trend |
-| 4 | Daily | Choose a two- or seven-day momentum horizon on recent data, otherwise hold cash |
-| 5 | 15 minutes | In a neutral trend, fade the largest absolute deviation above two standard deviations from the last 24 quarter-hour closes |
+| 1 | Daily | Evolved candidate, initially four-coin momentum until handover |
+| 2 | Four hours | Control using liquidity and momentum |
+| 3 | Four hours | Control using BTC trend alignment |
+| 4 | Daily | Second evolved candidate, initially rolling momentum |
+| 5 | 15 minutes | Order book and aggressive trade experiment, initially mean reversion |
 
-The additional USDT perpetuals are DOGE, ADA, LINK and BNB. Direction uses
-the 30 versus 120 four-hour moving average gap outside +/-2%. Daily risk
-uses 42 four-hour returns scaled by sqrt(6), floored at 1%. Pair 4 ranks
-absolute momentum scaled by relative price dispersion. Its rolling score
-uses 89 completed one-day returns from a 90-day window, one four-hour delay,
-and 15 basis points friction per day. The score is a selection heuristic
-without funding, intraday stops or actual fills. The account itself uses
-the same execution and funding rules as the other pairs. A score at or below
-one keeps the pair flat. These forward experiments differ from the earlier
-historical simulations.
+Handover preserves balances, stops and journal history. A proposal suppresses
+fresh entries while an existing position exits under its original rule.
+Both accounts must be running, flat and free of pending orders to switch.
+Only today's proposal may be installed. The previous day's drain flag can
+block entries for the first 15 minutes while a new study is pending.
+
+Pair 5 compares the top ten bid and ask quantities with buy and sell volume
+from up to 60 completed seconds. It requires 30 prints in at least ten
+seconds and a recent print. Aligned imbalances indicate pressure. Opposing
+imbalances with less than 5 bp price movement are an absorption proxy.
+After seven complete days below target on average, the threshold alternates
+between 25% and 40%. This is forward-only. Candles cannot reproduce the book.
 
 ## Execution
 
@@ -83,9 +85,8 @@ intervals cannot reproduce missed fills or stops. Stale data blocks decisions.
 
 ## Risk and operation
 
-Entry sizing targets 1% equity risk, halved after 8% economic drawdown,
-with an exposure ceiling of 3x. Trailing distance is 60% of estimated daily
-volatility, bounded at 0.75% and 6%. Stops use executable quotes, evaluated
+Entry sizing targets 0.75% equity risk for evolved rules and 1% otherwise, halved after 8% economic drawdown,
+with an exposure ceiling of 3x. Trailing distance is bounded at 0.75% and 6%. Stops use executable quotes, evaluated
 approximately four times per second while connected. Account rules pause
 after 3% daily loss, 7% weekly loss or for 24 hours on a 15% drawdown
 crossing. At 25% drawdown the account latches a halt. Gaps can exceed limits.
@@ -125,12 +126,16 @@ restart. From 00:05 UTC it runs one search per UTC date, retrying failures
 every minute. It skips missed historical searches. Reports and successful
 studies survive restarts. A stale study cannot trigger a switch.
 
-The daily search cycles through 1%, 2% and 3% thresholds for trend,
-breakout and reversal rules. It evaluates 24 combinations of four lookbacks
-and two stop multipliers, then six variations around the training winner.
-An exact duplicate of the incumbent is skipped. Training ranks candidates
-with at least 15 entries first, then by net return minus maximum drawdown.
-Only that winner is eligible for the subsequent comparison.
+Daily evolution starts with 24 combinations of four lookbacks and six
+families. Trend, breakout, relative strength, reversal, prior funding
+reversal and adaptive switching use completed data. Adaptive switching
+uses BTC volatility over 4.5% for turbulent markets, otherwise an absolute
+30 versus 120 bar moving average gap over 2% for trend, else range.
+Up to two prior training leaders are retested. Two generations of up to
+12 children each recombine the top eight rules and mutate one gene.
+The UTC day seeds the search. Genes cover family, lookback, threshold,
+regime filter, stop multiplier and exit. Training ranks candidates with
+at least 15 entries first, then by net return minus maximum drawdown.
 
 Each replay starts with 100 USDT. The 90-day training sample and following
 45-day test use separate balances. The continuous 135-day run also carries
@@ -144,13 +149,20 @@ the same fills. The eight present-day contracts introduce selection and
 survivorship bias. Repeated overlapping windows and multiple comparisons
 can inflate apparent performance.
 
-Only pair 1 may change, after seven complete days under the same rule with
-average paired growth below the compounded 0.2% daily target. The winner
-must be profitable in training, the full run and stress, beat the incumbent
-in testing, reach 0.2% geometric daily net with at least ten test entries
-and stay below 15% drawdown in every window. Both accounts must be running,
-flat and free of pending orders. The change is journaled and used at the next
-daily decision. The four control pairs and existing stops remain in place.
+Positive training and 15 entries are required. The selection score starts
+with geometric daily training return minus drawdown divided by 90.
+With three or more complete pair-days for the same family and regime
+in the last 30 reports, their average net return gets 75% of the weight.
+Selection favors a different family for the second pair. The holdout can
+veto the designated candidate. It never picks the next best test return.
+
+Initial paper probes require a profitable continuous run, eight test
+entries and less than 15% drawdown in every window. Negative test or
+stress results are flagged. After seven consecutive complete paper days
+below the compounded target in aggregate, the weaker pair is considered
+first. A replacement must also be profitable under stress, beat the current
+rule in testing and reach 0.2% geometric daily net in the test. Only one
+evolved replacement per day is allowed. No rule is authorized for real funds.
 
 Optional Telegram summaries are disabled by default. To opt in, set
 LAB_TELEGRAM=1, TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the process
