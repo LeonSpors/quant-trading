@@ -863,3 +863,22 @@ aside {
     line-height: 1.05;
   }
 }
+
+.mirror-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.mirror-controls select {
+  max-width: 100%;
+  flex: 1 1 155px;
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .bottom a:nth-child(4) {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+  }
+}

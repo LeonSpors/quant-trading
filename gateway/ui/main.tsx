@@ -60,6 +60,7 @@ const pages = [
   "Discovery",
   "Smart Money",
   "Backtesting",
+  "Copy Replay",
 ];
 const icons = [
   LayoutDashboard,
@@ -76,6 +77,7 @@ const icons = [
   Radio,
   TrendingDown,
   FlaskConical,
+  ArrowLeftRight,
 ];
 const paths = [
   "overview",
@@ -92,6 +94,7 @@ const paths = [
   "discovery",
   "smart-money",
   "backtesting",
+  "copy-replay",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -717,6 +720,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 14) return <CopyReplay />;
   if (page === 13) return <Backtesting live={data["/smart"]} />;
   if (page === 12)
     return (
@@ -1499,7 +1503,9 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{[0, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+        <nav>
+          {[0, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+        </nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1526,7 +1532,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 13, 12, 11].map(link)}
+        {[0, 14, 13, 12].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1534,7 +1540,9 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{[0, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+          <nav>
+            {[0, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+          </nav>
         </Modal>
       )}
     </>
@@ -3505,6 +3513,403 @@ function Backtesting({ live }) {
             },
           )}
         />
+      )}
+    </>
+  );
+}
+
+function CopyReplay() {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Übersicht"),
+    [key, select] = useState("Full Copy"),
+    [place, choose] = useState("Bybit EU"),
+    [hold, period] = useState(0),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/mirror", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!d?.history)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : d?.error || "Archiv wird geladen"}
+      </section>
+    );
+  const h = d.history,
+    f = d.forward,
+    c = d.config,
+    rows = h.rows,
+    rules = [
+      "Full Copy",
+      "Proportional Copy",
+      "Swing Copy",
+      "Conviction Copy",
+      "Profitable Exit",
+      "Konsens",
+    ],
+    venues = ["Bybit EU", "Hyperliquid 1×", "Hyperliquid 2×", "Hyperliquid 3×"],
+    venue = (x) =>
+      x.venue === "Bybit EU" ? x.venue : x.venue + " " + x.lev + "×",
+    label = (n) =>
+      n === 0 ? "Synchron" : n >= 1440 ? n / 1440 + " T." : n / 60 + " h",
+    holds = [0, 240, 720, 1440, 4320, 10080],
+    same = (x) => x.rule === key && venue(x) === place && x.hold === hold,
+    active = rows.find(same),
+    stats = (x, v) => (x?.entries ? signed(v / 100) : "—"),
+    utc = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "—"),
+    start = d.start,
+    series = active.curve.map((v, i) => [start + i * 86400000, v]),
+    summary = (title, list, fn) => (
+      <Grid
+        key={title}
+        title={title}
+        limit={8}
+        labels="Modell|Einstiege|Offen|Brutto|Netto|Ø 30 T.|DD|≥ 6,18 %¹"
+        info={
+          <Facts
+            obj={{
+              "¹ Anteil": "Überlappende 30-Tage-Fenster · deskriptiv",
+              Basis: "100 $ · Tagesendwerte · ohne Signal keine Renditewertung",
+              Brutto: "Kursgewinn der ausgeführten Positionen vor Kosten",
+            }}
+          />
+        }
+        rows={rowsOf(list, (x) => [
+          fn(x),
+          x.entries,
+          x.open ? "Ja" : "Nein",
+          stats(x, x.gross),
+          stats(x, x.net),
+          x.entries ? signed(x.monthly) : "—",
+          pct(x.dd),
+          x.entries ? pct(x.goal, 1) : "—",
+        ])}
+      />
+    ),
+    selected = rows.filter((x) => x.hold === hold && venue(x) === place),
+    chart = (
+      <section>
+        <h2>
+          {key} · {place} · {label(hold)}
+        </h2>
+        {series.length >= 2 && (
+          <Chart
+            identity={[key, place, hold].join("/")}
+            lines={[{ points: points(series, (v) => v[1]) }]}
+          />
+        )}
+        <Facts
+          obj={{
+            Kontostand: cash(active.balance),
+            Abgeschlossen: active.closed,
+            Shorts: active.shorts,
+            "Ø Haltedauer": active.closed
+              ? num(active.duration / active.closed / 60, 1) + " h"
+              : "—",
+            Größenänderungen: active.resizes,
+            "Margin-Stopps": active.forced,
+            "Abgelehnte Kandidaten": active.miss,
+          }}
+        />
+      </section>
+    ),
+    tabs = [
+      "Übersicht",
+      "Strategien",
+      "Haltedauer",
+      "Handelsplätze",
+      "Kosten",
+      "Ausstiege",
+      "Blindtest",
+      "Daten",
+    ],
+    fee = place === "Bybit EU" ? c.bybitTaker : c.hyperTaker;
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={set} />
+      </div>
+      <div className="mirror-controls">
+        <select
+          aria-label="Kopierregel"
+          value={key}
+          onChange={(e) => select(e.target.value)}
+        >
+          {rules.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Handelsplatz"
+          value={place}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {venues.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Haltedauer"
+          value={hold}
+          onChange={(e) => period(+e.target.value)}
+        >
+          {holds.map((n) => (
+            <option value={n} key={n}>
+              {label(n)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {(failed || d.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Import pausiert · " + d.error + " · neuer Versuch in 3 min"}
+        </section>
+      )}
+      <Metrics
+        items={[
+          ["Archiv · Tage", h.days + " / 365", Layers],
+          ["Ausgewählte Wallets", h.ranked, Wallet],
+          [
+            "Modelle mit Einstieg",
+            rows.filter((x) => x.entries).length + " / 144",
+            Activity,
+          ],
+          ["Ziel · 30 Tage", "6,18 %", Target],
+        ]}
+      />
+      {tab === "Übersicht" && (
+        <>
+          <section>
+            <h2>
+              {d.stage} · {utc(d.day)}
+            </h2>
+            <progress max={365} value={h.days} />
+            <Facts
+              obj={{
+                "Geprüfte Fills": num(h.fills, 0),
+                "Letzter Tag": h.seconds ? num(h.seconds, 0) + " s" : "—",
+                Rangliste: "Ab fünf aktiven Vortagen",
+                "Bestehende Tests": "Getrennte Konten",
+              }}
+            />
+          </section>
+          {chart}
+        </>
+      )}
+      {tab === "Strategien" && (
+        <>
+          {summary(place + " · " + label(hold), selected, (x) => x.rule)}
+          <section>
+            <h2>Synchronisierte Ausstiege</h2>
+            <Facts
+              obj={{
+                "Full Copy":
+                  "Neu eröffnete Position bis zum Schließen oder Richtungswechsel",
+                "Proportional Copy":
+                  "Einstieg nach relativer Größe · Teilverkäufe und Aufstockungen bis zur Obergrenze",
+                "Swing Copy": "Median beobachteter Haltedauern ab 4 h",
+                "Conviction Copy":
+                  "Minutenumsatz ≥ 3× typischer Einzel-Fill der Adresse",
+                "Profitable Exit":
+                  "Erster profitabler Abbau oder Ende der Position",
+                Konsens:
+                  "3 aktive Adressen in gleicher Richtung binnen 60 min · Ausstieg der auslösenden Adresse",
+                "Feste Dauer":
+                  "Eigener Ausstieg nach Zeit · keine Anpassung an die Quelle",
+              }}
+            />
+          </section>
+        </>
+      )}
+      {tab === "Haltedauer" &&
+        summary(
+          key + " · " + place,
+          rows.filter((x) => x.rule === key && venue(x) === place),
+          (x) => label(x.hold),
+        )}
+      {tab === "Handelsplätze" &&
+        summary(
+          key + " · " + label(hold),
+          rows.filter((x) => x.rule === key && x.hold === hold),
+          venue,
+        )}
+      {tab === "Kosten" && (
+        <>
+          <Grid
+            title={place + " · " + label(hold)}
+            labels="Modell|Ohne Kosten²|Gebühren|Slippage|Funding|Betrieb|Transfer|Netto"
+            rows={rowsOf(selected, (x) => [
+              x.rule,
+              stats(x, x.free),
+              cash(x.fees),
+              cash(x.slip),
+              cash(x.funding),
+              cash(x.ops),
+              cash(x.gas),
+              stats(x, x.net),
+            ])}
+          />
+          <section>
+            <h2>Kostendeckung</h2>
+            <Facts
+              obj={{
+                "Hin und zurück":
+                  pct(((fee + c.slip) * 2) / 10000, 3) +
+                  " vor Funding und Betrieb",
+                "Dünner Markt":
+                  "+20 bp bei weniger als 10× Umsatz in der Vorminute",
+                "Bybit EU Maker / Taker":
+                  pct(c.bybitMaker / 10000, 3) +
+                  " / " +
+                  pct(c.bybitTaker / 10000, 3),
+                "Hyperliquid Maker / Taker":
+                  pct(c.hyperMaker / 10000, 3) +
+                  " / " +
+                  pct(c.hyperTaker / 10000, 3),
+                "Betrieb pro Jahr": cash(c.annual),
+                "Transfer einmalig": cash(c.gas),
+                "² Vergleich":
+                  "Eigene Konten ohne Gebühren, Slippage, Funding und Betrieb · Größen können abweichen",
+              }}
+            />
+          </section>
+        </>
+      )}
+      {tab === "Ausstiege" && (
+        <Grid
+          title="Letzte Ausstiege · alle Modelle"
+          labels="Zeit|Markt|Regel|Plan|Coin|Richtung|Dauer|Δ Konto"
+          rows={rowsOf([...h.latest].reverse(), (x) => [
+            date(x[0]),
+            x[1] + " " + x[2] + "×",
+            x[3],
+            label(x[4]) + " · " + x[8],
+            x[5],
+            x[6] > 0 ? "Long" : "Short",
+            x[7] + " min",
+            cash(x[9]),
+          ])}
+        />
+      )}
+      {tab === "Blindtest" && (
+        <>
+          <section>
+            <h2>
+              {f?.result
+                ? "Abgeschlossen"
+                : f
+                  ? "Ergebnisse gesperrt"
+                  : "Nach dem Archivlauf"}
+            </h2>
+            <Facts
+              obj={{
+                Zeitraum: utc(f?.start) + " bis " + utc(f?.end) + " UTC",
+                Tage: (f?.days || 0) + " / 30",
+                "Feste Kohorte": f?.ranked ?? "—",
+                Varianten: "144 + 144 kostenfreie Kontrollen",
+                Protokoll: d.digest.slice(0, 16),
+                "Historischer Vergleich":
+                  "Letzte 92 Tage · eigene 100 $ · Zeitraum bereits bekannt",
+                Freigabe: "Nur Simulation",
+              }}
+            />
+          </section>
+          {active.holdout &&
+            summary(
+              "Historische Schlussperiode · 92 Tage",
+              selected.map((x) => x.holdout),
+              (x) => x.rule,
+            )}
+          {f?.result &&
+            summary(
+              "Neue Daten · 30 Tage",
+              f.result.rows.filter(
+                (x) => x.hold === hold && venue(x) === place,
+              ),
+              (x) => x.rule,
+            )}
+        </>
+      )}
+      {tab === "Daten" && (
+        <section>
+          <h2>Ausführung und Datenqualität</h2>
+          <Facts
+            obj={{
+              Archiv: utc(start) + " bis " + utc(start + 364 * 86400000),
+              Positionsminuten: num(h.events, 0),
+              "Hyperliquid · fehlende Handelsminuten": num(h.gaps, 0),
+              Quelle:
+                "Hydromancer Hyperliquid Reservoir · aggregiert · CC BY 4.0",
+              Universum: "BTC ETH SOL XRP DOGE ADA LINK BNB · feste Auswahl",
+              Rangliste:
+                "Top 50 · realisierter Gewinn nach Gebühren / √Fills · 30 Vortage · ≥ 5 aktive Tage und ≥ 20 Fills",
+              Grenzen:
+                "Keine vollständige Wallet-Equity · Haltedauer aus Intraday-Abschlüssen",
+              Ausführung:
+                "Taker · Folgekerze · zusammengefasste Minuten · Ausstieg beim nächsten Handel",
+              Größe: "50 % je Konto × Hebel · eine Position",
+              "Bybit EU": "USDC Spot · nur Long",
+              Hyperliquid:
+                "Perps · Long und Short · Funding stündlich mit letztem Handelspreis",
+              Risiko:
+                "Margin-Stopp bei 10 % Restdeckung am ungünstigsten Minutenkurs · Modellwert",
+              "Live-Kontrolle":
+                "Öffentliche Trades alle 15 min · Auswertung nach Tagesende",
+              Stand: date(d.stamp),
+            }}
+          />
+          <a
+            className="smart-link"
+            href="https://hydromancer.xyz"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Hydromancer
+          </a>{" "}
+          ·{" "}
+          <a
+            className="smart-link"
+            href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Reservoir
+          </a>{" "}
+          ·{" "}
+          <a
+            className="smart-link"
+            href="https://creativecommons.org/licenses/by/4.0/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            CC BY 4.0
+          </a>
+        </section>
       )}
     </>
   );
