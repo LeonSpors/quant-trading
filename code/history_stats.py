@@ -1,4 +1,4 @@
-"""Fixed experiments. Each round trip uses half the initial $100, no leverage."""
+"""Fixed experiments. Each round trip uses at most half the current balance, no leverage."""
 
 import numpy as np
 from smart_rules import DAY
@@ -26,14 +26,30 @@ RULES = [
 ]
 
 
+OVERHEAD = 12 / 36500
+
+
+def balances(daily):
+    """Daily trading returns exclude fixed costs. Stop at insolvency."""
+    level = 1.0
+    for rate in daily:
+        level = max(0.0, level * (1 + rate) - OVERHEAD)
+        yield level
+
+
+def paths(samples):
+    equity = np.ones((len(samples), samples.shape[1] + 1))
+    for j in range(samples.shape[1]):
+        equity[:, j + 1] = np.maximum(0, equity[:, j] * (1 + samples[:, j]) - OVERHEAD)
+    return equity
+
+
 def monte(daily):
     if len(daily) < 90:
         return None
     windows = np.lib.stride_tricks.sliding_window_view(daily, 5)
     draws = np.random.default_rng(1515).integers(len(windows), size=(10000, 6))
-    equity = np.c_[
-        np.ones(10000), 1 + np.cumsum(windows[draws].reshape(-1, 30), axis=1)
-    ]
+    equity = paths(windows[draws].reshape(-1, 30))
     dd = (1 - equity / np.maximum.accumulate(equity, axis=1)).max(axis=1)
     r = equity[:, -1] - 1
     return {
@@ -49,24 +65,32 @@ def monte(daily):
 
 
 def metrics(g, n, count):
-    equity = np.r_[1, 1 + n.cumsum()]
-    sd = n.std()
+    equity = np.array([1.0, *balances(n)])
+    active = equity[:-1] > 0
+    returns = np.diff(equity) / np.where(active, equity[:-1], 1.0)
+    sd = returns.std()
+    monthly = None
+    if len(n) >= 30:
+        monthly = (
+            paths(np.lib.stride_tricks.sliding_window_view(n, 30))[:, -1].mean() - 1
+        )
     return {
         "days": len(n),
-        "gross": g.sum(),
-        "net": n.sum(),
+        "gross": (g * equity[:-1]).sum(),
+        "net": equity[-1] - 1,
         "dd": (1 - equity / np.maximum.accumulate(equity)).max(),
-        "trades": int(count.sum()),
-        "monthly": n.mean() * 30,
-        "t": n.mean() / sd * np.sqrt(len(n)) if sd > 1e-10 else None,
-        "worst": n.min(),
-        "best": n.max(),
+        "trades": int(count[active].sum()),
+        "monthly": monthly,
+        "t": returns.mean() / sd * np.sqrt(len(n)) if sd > 1e-10 else None,
+        "worst": returns.min(),
+        "best": returns.max(),
         "ruin": bool(equity.min() <= 0),
     }
 
 
 def report(start, gross, net, trades, simulate=True):
     g, n, c = map(np.asarray, (gross, net, trades))
+    equity = np.array([1.0, *balances(n)])
     a, b = len(n) // 2, 3 * len(n) // 4
 
     def score(i, j):
@@ -80,7 +104,7 @@ def report(start, gross, net, trades, simulate=True):
         "folds": [score(i, i + 90) for i in range(0, len(n), 90)],
         "curve": [
             [start + i * DAY, v, w]
-            for i, (v, w) in enumerate(zip(g.cumsum(), n.cumsum()))
+            for i, (v, w) in enumerate(zip((g * equity[:-1]).cumsum(), equity[1:] - 1))
         ],
         "mc": monte(n[b:]) if simulate and c[b:].sum() >= 30 else None,
     }
@@ -175,16 +199,16 @@ def simulate(start, prices, funding=None):
                 (0.001 if venue == "EU" else 0.0002) if maker else fee + friction
             )
 
-            def daily(values, done=done):
-                return np.where(done, values, 0.0).reshape(days, -1).sum(axis=1)
-
-            g = daily(size * (ratio - 1))
-            n = (
-                g
-                - daily(size * (cost * (2 if scenario == 3 else 1) + carry))
-                - 12 / 36500
+            gross = np.where(done, size * (ratio - 1), 0.0).reshape(days, -1)
+            charges = size * (cost * (2 if scenario == 3 else 1) + carry)
+            returns = gross - np.where(done, charges, 0.0).reshape(days, -1)
+            # Size each subsequent position on realized net equity.
+            factors = np.maximum(0, 1 + returns).cumprod(axis=1)
+            g = (gross * np.c_[np.ones(days), factors[:, :-1]]).sum(axis=1)
+            n = factors[:, -1] - 1
+            stats = report(
+                start, g, n, done.reshape(days, -1).sum(axis=1), not scenario
             )
-            stats = report(start, g, n, daily(1), not scenario)
             if scenario:
                 for key in ["curve", "folds", "train", "validation", "mc"]:
                     stats.pop(key)

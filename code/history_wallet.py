@@ -6,7 +6,7 @@ from collections import defaultdict
 
 import duckdb
 import requests
-from history_stats import report
+from history_stats import balances, report
 from smart_rules import COINS, DAY, DELAYS, NAMES, choose, consensus, control
 
 FIRST = 1763424000000
@@ -88,7 +88,7 @@ def confirmation(day):
 
 def connect(root):
     db = duckdb.connect(
-        str(root / "wallet.db"),
+        str(root / "wallet-v2.db"),
         config={
             "threads": 1,
             "memory_limit": "224MB",
@@ -279,9 +279,9 @@ def replay(db, day, context, ids, profiles, bars, gmx):
                     if not x or not y:
                         row[4] += 1
                         continue
-                    row[0] += x[0]
-                    row[1] += x[1]
-                    row[2] += y[1]
+                    row[0] += (1 + row[1]) * x[0]
+                    row[1] += (1 + row[1]) * x[1]
+                    row[2] += (1 + row[2]) * y[1]
                     row[3] += 1
                     if delay == 1:
                         samples.append([t, NAMES[i], c, pair["coin"], x[1], y[1]])
@@ -298,17 +298,18 @@ def summarize(days):
     for i, name in enumerate(NAMES):
         for j, delay in enumerate(DELAYS):
             g, n, k, c, miss = zip(*(d["totals"][i][j] for d in days))
+            equity = [1.0, *balances(n)]
             r = {
                 "name": name,
                 "delay": delay,
-                "gross": sum(g),
-                "net": sum(n) - len(days) * 12 / 36500,
-                "control": sum(k) - len(days) * 12 / 36500,
-                "trades": sum(c),
+                "gross": sum(a * b for a, b in zip(g, equity[:-1])),
+                "net": equity[-1] - 1,
+                "control": list(balances(k))[-1] - 1,
+                "trades": sum(t for t, v in zip(c, equity[:-1]) if v > 0),
                 "miss": sum(miss),
             }
             if len(days) == 365:
-                stats = report(FIRST, g, [x - 12 / 36500 for x in n], c, j == 0)
+                stats = report(FIRST, g, n, c, j == 0)
                 r.update(hold=stats["hold"], mc=stats["mc"])
             rows.append(r)
     return rows

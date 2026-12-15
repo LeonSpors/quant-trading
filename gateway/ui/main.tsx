@@ -3135,11 +3135,11 @@ function Backtesting({ live }) {
     details = (
       <Facts
         obj={{
-          Kapital: "100 $ · 50 $ je Position · 1×",
+          Kapital: "100 $ · bis 50 % des Restkapitals · 1×",
           Stichprobe: "8 feste Coins · Überlebensbias möglich",
           Zeitachse: "50 % Entwicklung · 25 % Validierung · 25 % Hold-out",
           Varianten: "105 Marktversuche + 60 Wallet-Versuche",
-          Ziel: "6,18 % netto je 30 Tage · feste Größe",
+          Ziel: "6,18 % netto · rollierende 30 Tage ab 100 $",
           Betrieb: "12 $ pro Jahr je Konto · keine externen Analysen",
           EU: "10 bp je Seite · Maker und Taker",
           Linear: "5,5 bp Taker · 2 bp Maker · Funding",
@@ -3354,7 +3354,7 @@ function Backtesting({ live }) {
                   "Ohne Wallet-Funding und offene Gewinne · Haltedauer innerhalb eines Tages",
                 Kontrolle: "Andere zufällige Kaufadresse · letzte Minute",
                 Ausführung:
-                  "Erste Minute nach Verzögerung · 60 min halten · 70 min Pause",
+                  "50 % Restkapital · erste Minute nach Verzögerung · 60 min halten · 70 min Pause",
                 Auflösung:
                   "1, 5 und 15 s können zusammenfallen · keine Tickdaten",
                 Kosten:
