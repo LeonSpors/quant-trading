@@ -108,6 +108,36 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  mirror:
+    build:
+      context: ./code
+      dockerfile: Mirror.Dockerfile
+    environment:
+      EU_TAKER_BP: ${EU_TAKER_BP:-25}
+      EU_MAKER_BP: ${EU_MAKER_BP:-25}
+      HL_TAKER_BP: ${HL_TAKER_BP:-4.5}
+      HL_MAKER_BP: ${HL_MAKER_BP:-1.5}
+      SLIPPAGE_BP: ${SLIPPAGE_BP:-4}
+      HL_TRANSFER_USD: ${HL_TRANSFER_USD:-0}
+      ANNUAL_USD: ${ANNUAL_USD:-12}
+    restart: unless-stopped
+    mem_limit: 1024m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - mirror_data:/data
+      - backtest_data:/archive:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8775/health',timeout=4).read()"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   gateway:
     build: ./gateway
     environment:
@@ -140,6 +170,7 @@ services:
 volumes:
   intelligence_data:
   discovery_data:
+  mirror_data:
   backtest_data:
   smart_data:
 networks:
