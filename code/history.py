@@ -289,11 +289,20 @@ def worker(key, job):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def do_GET(self):
-        if self.path != "/backtest":
+        if self.path == "/health":
+            raw = b'{"ok":true}'
+        elif self.path == "/backtest":
+            with lock:
+                raw = json.dumps(state, allow_nan=False, separators=(",", ":")).encode()
+        else:
             return self.send_error(404)
-        with lock:
-            raw = json.dumps(state, allow_nan=False, separators=(",", ":")).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
