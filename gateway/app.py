@@ -41,6 +41,7 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/backtest": ("backtest", 8774, "/backtest"),
     "/smart": ("smart", 8773, "/smart"),
     "/discovery": ("discovery", 8772, "/discovery"),
     "/intelligence": ("intelligence", 8771, "/intelligence"),
@@ -73,7 +74,7 @@ def fetch(path):
         return send_from_directory(DIST, "index.html")
     host, port, target = ROUTES[path]
     conn = HTTPConnection(
-        host, port, timeout=2 if path in ("/discovery", "/smart") else 10
+        host, port, timeout=2 if path in ("/discovery", "/smart", "/backtest") else 10
     )
     try:
         conn.request("GET", target)
