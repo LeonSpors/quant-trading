@@ -183,7 +183,7 @@ def market(kind, start, end):
 
 
 def markets():
-    path = ROOT / "base.gz"
+    path = ROOT / "base-v2.gz"
     if path.exists():
         with lock:
             state.update(read(path))

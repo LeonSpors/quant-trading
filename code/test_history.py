@@ -24,6 +24,16 @@ class Historical(unittest.TestCase):
             )
             self.assertEqual(len(history.COINS), 8)
 
+    def test_solvency(self):
+        x = np.full(400, -0.04)
+        result = report(0, x, x, np.ones(400))
+        self.assertEqual(result["full"]["net"], -1)
+        self.assertLess(result["full"]["trades"], 400)
+        self.assertEqual(result["full"]["dd"], 1)
+        self.assertEqual(result["curve"][-1][2], -1)
+        self.assertGreater(result["hold"]["net"], -1)
+        self.assertGreaterEqual(monte(x)["q"][0], -1)
+
     def test_grid(self):
         p = fixture()
         rows = simulate(0, p) + simulate(0, p, np.zeros(p.shape[:2]))
