@@ -59,6 +59,7 @@ const pages = [
   "Intelligence",
   "Discovery",
   "Smart Money",
+  "Backtesting",
 ];
 const icons = [
   LayoutDashboard,
@@ -74,6 +75,7 @@ const icons = [
   Lightbulb,
   Radio,
   TrendingDown,
+  FlaskConical,
 ];
 const paths = [
   "overview",
@@ -89,6 +91,7 @@ const paths = [
   "intelligence",
   "discovery",
   "smart-money",
+  "backtesting",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -714,6 +717,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 13) return <Backtesting live={data["/smart"]} />;
   if (page === 12)
     return (
       <SmartMoney
@@ -1495,7 +1499,7 @@ function App() {
           <img width="30" height="30" src="/icon192.png" />
           Quant
         </div>
-        <nav>{[0, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+        <nav>{[0, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
             <LogOut size={17} />
@@ -1522,7 +1526,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 12, 11, 9].map(link)}
+        {[0, 13, 12, 11].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1530,7 +1534,7 @@ function App() {
       </nav>
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
-          <nav>{[0, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
+          <nav>{[0, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}</nav>
         </Modal>
       )}
     </>
@@ -3042,6 +3046,465 @@ function SmartMoney({ data: d, budget }) {
           ))}
           {sources}
         </>
+      )}
+    </>
+  );
+}
+
+function Backtesting({ live }) {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Übersicht"),
+    [key, pick] = useState(""),
+    [delay, lag] = useState(1),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/backtest", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!d)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : "Archiv wird geladen"}
+      </section>
+    );
+  const w = d.wallet || {},
+    last = w.latest || {},
+    job = d.importing || {},
+    all = d.results?.rows || [],
+    name = (r) => r.venue + " · " + r.name,
+    base = all.filter((r) => r.case === "Taker 6 h"),
+    r = base.find((v) => name(v) === key) || base[0],
+    cases = all.filter((v) => r && name(v) === name(r)),
+    smart = (w.rows || []).filter((v) => v.delay === delay),
+    quality = [
+      "EU",
+      "Linear",
+      "Funding",
+      "Open Interest",
+      "Long/Short",
+    ].flatMap(
+      (k) => d[k]?.quality || (job.kind === k ? job.quality || [] : []),
+    ),
+    utc = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "—"),
+    missing = <section className="empty">Import läuft</section>,
+    progress = (
+      <section>
+        <h2>Historische Daten</h2>
+        <Facts
+          obj={{
+            Marktdaten:
+              d.marketJob?.error ||
+              [job.kind, job.coin, utc(job.at)].filter(Boolean).join(" · "),
+            Wallets: d.walletJob?.error || w.status || "Start",
+            "Nächste Etappe": (w.stage || 7) + " Tage",
+            "Letzter Tag": utc(last.day),
+            Laufzeit: num(last.seconds, 0) + " s",
+            "Fills · 8 Märkte": num(w.fills, 0),
+            "Fehlende Minuten": num(w.gaps, 0),
+            "GMX · letzter Tag": num(last.gmx, 0),
+            "Speicher · GiB": num(d.disk?.used / 2 ** 30) + " / 12",
+            "Frei · GiB": num(d.disk?.free / 2 ** 30),
+          }}
+        />
+        <progress aria-label="Wallet-Archiv" max={365} value={w.days || 0} />
+      </section>
+    ),
+    details = (
+      <Facts
+        obj={{
+          Kapital: "100 $ · 50 $ je Position · 1×",
+          Stichprobe: "8 feste Coins · Überlebensbias möglich",
+          Zeitachse: "50 % Entwicklung · 25 % Validierung · 25 % Hold-out",
+          Varianten: "105 Marktversuche + 60 Wallet-Versuche",
+          Ziel: "6,18 % netto je 30 Tage · feste Größe",
+          Betrieb: "12 $ pro Jahr je Konto · keine externen Analysen",
+          EU: "10 bp je Seite · Maker und Taker",
+          Linear: "5,5 bp Taker · 2 bp Maker · Funding",
+          "Spread und Slippage": "3–13 bp je Taker-Seite · modelliert",
+          Zeitpunkt:
+            "Eine volle Stunde Abstand nach Signal · Ende vor UTC-Tageswechsel",
+          Maker:
+            "5 bp unter letztem Schluss · Durchhandel in erster Stunde · kein Orderbuch",
+          Liquidität: "50.000 $ Signalumsatz · Stress 500.000 $",
+          Statistik: "t ≈ Sharpe × √Jahre · ohne Korrektur für Mehrfachtests",
+          Grenze:
+            "Tageswerte · kein Intraday-Drawdown · keine Freigabe für Echtgeld",
+        }}
+      />
+    ),
+    curve = r && (
+      <section>
+        <h2>{name(r)} · Netto / Brutto gestrichelt · $</h2>
+        <Chart
+          identity={name(r)}
+          lines={[
+            { points: points(r.curve, (v) => 100 + 100 * v[2]) },
+            {
+              points: points(r.curve, (v) => 100 + 100 * v[1]),
+              color: "#a1a1aa",
+            },
+          ]}
+        />
+      </section>
+    ),
+    score = (title, list) => (
+      <Grid
+        title={title}
+        info={details}
+        labels="Fenster|Tage|Trades|Brutto|Netto|Ø 30 T.|Max. DD|t"
+        rows={rowsOf(list, ([label, x]) => [
+          label,
+          x.days,
+          x.trades,
+          signed(x.gross),
+          signed(x.net),
+          signed(x.monthly),
+          pct(x.dd),
+          num(x.t),
+        ])}
+      />
+    ),
+    chartData = [
+      ...base.map((v) => [name(v), v.mc]),
+      ...(w.rows || []).filter((v) => v.delay === 1).map((v) => [v.name, v.mc]),
+    ].filter((v) => v[1]),
+    paper = live?.periods?.at(-1)?.rows || [],
+    tabs = [
+      "Übersicht",
+      "Data Center",
+      "Replay",
+      "Ranking",
+      "Smart Money",
+      "Monte Carlo",
+      "Robustheit",
+      "Ausführung",
+      "Validierung",
+      "Live-Vergleich",
+    ];
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={set} />
+        {r &&
+          [
+            "Übersicht",
+            "Replay",
+            "Robustheit",
+            "Ausführung",
+            "Validierung",
+            "Monte Carlo",
+          ].includes(tab) && (
+            <select
+              aria-label="Marktstrategie"
+              value={name(r)}
+              onChange={(e) => pick(e.target.value)}
+            >
+              {base.map((v) => (
+                <option key={name(v)}>{name(v)}</option>
+              ))}
+            </select>
+          )}
+        {tab === "Smart Money" && (
+          <select
+            aria-label="Verzögerung"
+            value={delay}
+            onChange={(e) => lag(+e.target.value)}
+          >
+            {[1, 5, 15, 60, 300].map((t) => (
+              <option key={t} value={t}>
+                {t} s
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {(failed || d.marketJob?.error || d.walletJob?.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Import pausiert · automatischer Neustart"}{" "}
+          · {date(Math.max(w.stamp || 0, job.stamp || 0))}
+        </section>
+      )}
+      <Metrics
+        items={[
+          ["Marktvarianten", all.length + " / 105", Layers],
+          ["Replay-Tage", (w.days || 0) + " / 365", Activity],
+          ["Rangliste · Proxy", last.ranked ?? "—", Wallet],
+          ["Ziel · 30 Tage", "6,18 %", Target],
+        ]}
+      />
+      {tab === "Übersicht" && (
+        <>
+          {progress}
+          {curve}
+          {r &&
+            score(name(r), [
+              ["Gesamt", r.full],
+              ["Hold-out", r.hold],
+            ])}
+        </>
+      )}
+      {tab === "Data Center" && (
+        <>
+          {progress}
+          <Grid
+            title="Abdeckung · UTC"
+            labels="Quelle|Coin|Von|Bis|Zeilen|Lücken"
+            rows={rowsOf(quality, (q) => [
+              q.kind,
+              q.coin,
+              utc(q.first),
+              utc(q.last),
+              num(q.count, 0),
+              q.gaps,
+            ])}
+          />
+        </>
+      )}
+      {tab === "Replay" &&
+        (r ? (
+          <>
+            {curve}
+            <Grid
+              title="Kontoverlauf · USD"
+              labels="UTC|Brutto|Netto|Kosten inkl. Funding"
+              rows={rowsOf([...r.curve].reverse(), ([t, g, n]) => [
+                utc(t),
+                cash(100 + g * 100),
+                cash(100 + n * 100),
+                cash((g - n) * 100),
+              ])}
+            />
+          </>
+        ) : (
+          missing
+        ))}
+      {tab === "Ranking" && (
+        <Grid
+          title="Basismodelle · nach Validierung"
+          info={details}
+          limit={15}
+          labels="Strategie|Trades|Brutto|Netto|Validierung Ø 30 T.|Hold-out brutto|Hold-out netto|Hold-out Ø 30 T.|DD"
+          rows={rowsOf(
+            [...base].sort(
+              (a, b) => b.validation.monthly - a.validation.monthly,
+            ),
+            (v) => [
+              name(v),
+              v.full.trades,
+              signed(v.full.gross),
+              signed(v.full.net),
+              signed(v.validation.monthly),
+              signed(v.hold.gross),
+              signed(v.hold.net),
+              signed(v.hold.monthly),
+              pct(v.hold.dd),
+            ],
+          )}
+        />
+      )}
+      {tab === "Smart Money" && (
+        <>
+          <Grid
+            title={"Kopierbarkeit · " + (w.days || 0) + " Tage"}
+            limit={12}
+            labels="Signal|Paare|Verpasst|Brutto|Netto|Kontrolle|Differenz|Hold-out"
+            rows={rowsOf(smart, (v) => [
+              v.name,
+              v.trades,
+              v.miss,
+              signed(v.gross),
+              signed(v.net),
+              signed(v.control),
+              v.trades ? signed(v.net - v.control) : "—",
+              signed(v.hold?.net),
+            ])}
+          />
+          <section>
+            <h2>Hyperliquid · Bybit EU</h2>
+            <Facts
+              obj={{
+                "Profile · Vortage": last.profiles ?? "—",
+                Rang: "30 Tage · ≥ 5 aktive Tage und ≥ 20 Fills · realisierter Gewinn nach Gebühren / √Fills",
+                Näherung:
+                  "Ohne Wallet-Funding und offene Gewinne · Haltedauer innerhalb eines Tages",
+                Kontrolle: "Andere zufällige Kaufadresse · letzte Minute",
+                Ausführung:
+                  "Erste Minute nach Verzögerung · 60 min halten · 70 min Pause",
+                Auflösung:
+                  "1, 5 und 15 s können zusammenfallen · keine Tickdaten",
+                Kosten:
+                  "14 bp je Seite · 20 bp extra bei dünnem Ausstieg · 12 $ jährlich",
+                Bedingung:
+                  "≥ 500 USDC in 5 abgeschlossenen Minuten · paarweise",
+                Archiv:
+                  "Hydromancer Hyperliquid Reservoir · CC BY 4.0 · gefiltert und aggregiert",
+              }}
+            />
+            <a
+              className="smart-link"
+              href="https://hydromancer.xyz"
+              rel="noreferrer"
+              target="_blank"
+            >
+              Hydromancer
+            </a>{" "}
+            ·{" "}
+            <a
+              className="smart-link"
+              href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir"
+              rel="noreferrer"
+              target="_blank"
+            >
+              Reservoir
+            </a>{" "}
+            ·{" "}
+            <a
+              className="smart-link"
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              CC BY 4.0
+            </a>
+          </section>
+          <Grid
+            title="Letzte Paare · 1 s · vor Betrieb"
+            labels="Zeit|Regel|Coin|Kontrolle|Netto|Zufall"
+            rows={rowsOf([...(last.samples || [])].reverse(), (v) => [
+              date(v[0]),
+              ...v.slice(1, 4),
+              signed(v[4]),
+              signed(v[5]),
+            ])}
+          />
+        </>
+      )}
+      {tab === "Monte Carlo" && (
+        <>
+          <Grid
+            title="10.000 Pfade · 30 Tage"
+            info={
+              <Facts
+                obj={{
+                  Quelle: "Hold-out · ≥ 90 Tage und 30 Trades · 5-Tage-Blöcke",
+                  Risiko: "Historische Häufigkeiten · keine Prognose",
+                  Wallets: "Nach 365 Tagen · 1 s",
+                }}
+              />
+            }
+            labels="Strategie|Verlust|≤ −10 %|≥ 6,18 %|P05|Median|P95|DD P95"
+            rows={rowsOf(chartData, ([v, m]) => [
+              v,
+              pct(m.loss),
+              pct(m.tail),
+              pct(m.goal),
+              ...m.q.map((x) => signed(x)),
+              pct(m.dd),
+            ])}
+          />
+          {r?.mc ? (
+            <Grid
+              title={name(r)}
+              labels="Rendite bis exklusiv|Pfade|Anteil"
+              rows={rowsOf(r.mc.bins, (v, i) => [
+                ["−10 %", "−5 %", "0 %", "3 %", "6,18 %", "10 %", "ab 10 %"][i],
+                v,
+                <span className="smart-vote">
+                  <progress max={10000} value={v} />
+                  {pct(v / 10000)}
+                </span>,
+              ])}
+            />
+          ) : (
+            <section>
+              Mindestens 90 Hold-out-Tage und 30 Trades erforderlich
+            </section>
+          )}
+        </>
+      )}
+      {tab === "Robustheit" &&
+        (r
+          ? score(
+              "Fortlaufende 90-Tage-Fenster",
+              r.folds.map((x, i) => [utc(r.curve[i * 90][0]), x]),
+            )
+          : missing)}
+      {tab === "Ausführung" && (
+        <Grid
+          title="Ausführung und Stress"
+          info={details}
+          labels="Szenario|Trades|Verpasst|Brutto|Netto|DD|Hold-out netto|Ø 30 T. im Hold-out"
+          rows={rowsOf(cases, (v) => [
+            v.case,
+            v.full.trades,
+            v.miss,
+            signed(v.full.gross),
+            signed(v.full.net),
+            pct(v.full.dd),
+            signed(v.hold.net),
+            signed(v.hold.monthly),
+          ])}
+        />
+      )}
+      {tab === "Validierung" && (
+        <>
+          {r &&
+            score("Chronologische Prüfung", [
+              ["Entwicklung", r.train],
+              ["Validierung", r.validation],
+              ["Hold-out", r.hold],
+              ["Gesamt", r.full],
+            ])}
+          <section>
+            <h2>Versuchsplan</h2>
+            {details}
+          </section>
+        </>
+      )}
+      {tab === "Live-Vergleich" && (
+        <Grid
+          title="Getrennte Zeiträume · 1 s"
+          limit={12}
+          labels="Strategie|Historische Paare|Replay nach Betrieb|Paper-Paare|Paper-Konto vor Forschung"
+          rows={rowsOf(
+            (w.rows || []).filter((v) => v.delay === 1),
+            (v) => {
+              const p = paper.find((q) => q.name === v.name)?.delays[0];
+              return [
+                v.name,
+                v.trades,
+                signed(v.net),
+                p?.n ?? "—",
+                signed(p?.book.balance / 100 - 1),
+              ];
+            },
+          )}
+        />
       )}
     </>
   );

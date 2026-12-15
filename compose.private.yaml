@@ -87,6 +87,27 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  backtest:
+    build:
+      context: ./code
+      dockerfile: History.Dockerfile
+    restart: unless-stopped
+    mem_limit: 1024m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - backtest_data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8774/backtest',timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   gateway:
     build: ./gateway
     environment:
@@ -119,6 +140,7 @@ services:
 volumes:
   intelligence_data:
   discovery_data:
+  backtest_data:
   smart_data:
 networks:
   ingress:
