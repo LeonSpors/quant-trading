@@ -1,7 +1,10 @@
 import json
 import tempfile
+import threading
 import unittest
+from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 import history
 import numpy as np
@@ -12,6 +15,45 @@ from history_wallet import FIRST, MIN, connect, price_pair, rank, summarize
 def fixture(days=120):
     p = np.exp(np.arange(days * 24)[:, None] * 0.0002) * np.arange(1, 9)[None, :]
     return np.stack([p, p * 1.005, p * 0.99, p * 1.001, p * 0 + 100000], axis=2)
+
+
+class HistoryHTTP(unittest.TestCase):
+    def test_private_routes(self):
+        with history.ThreadingHTTPServer(("127.0.0.1", 0), history.Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                conn = HTTPConnection(*server.server_address, timeout=3)
+                with patch.object(history, "state", {"private": 42}):
+                    with patch.object(
+                        history.json, "dumps", side_effect=AssertionError
+                    ):
+                        conn.request("GET", "/health")
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.read(), b'{"ok":true}')
+                    conn.request("GET", "/backtest")
+                    self.assertEqual(
+                        json.loads(conn.getresponse().read()), history.state
+                    )
+                    conn.request("GET", "/unknown")
+                    self.assertEqual(conn.getresponse().status, 404)
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_disconnects_only(self):
+        handler = object.__new__(history.Handler)
+        for error in (BrokenPipeError, ConnectionResetError, OSError):
+            handler.close_connection = False
+            with patch.object(
+                history.BaseHTTPRequestHandler, "handle_one_request", side_effect=error
+            ):
+                if error is OSError:
+                    self.assertRaises(OSError, handler.handle_one_request)
+                else:
+                    handler.handle_one_request()
+                    self.assertTrue(handler.close_connection)
 
 
 class Historical(unittest.TestCase):

@@ -104,7 +104,7 @@ services:
     labels:
       traefik.enable: "false"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8774/backtest',timeout=4).status==200"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8774/health',timeout=4).read()"]
       interval: 15s
       timeout: 6s
       retries: 3
