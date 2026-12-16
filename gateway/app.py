@@ -41,6 +41,7 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/trailing": ("trailing", 8777, "/trailing"),
     "/risklab": ("risklab", 8776, "/risklab"),
     "/risk-trades": ("risklab", 8776, "/risk-trades"),
     "/mirror": ("mirror", 8775, "/mirror"),
