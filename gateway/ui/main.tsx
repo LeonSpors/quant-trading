@@ -62,6 +62,7 @@ const pages = [
   "Backtesting",
   "Copy Replay",
   "Risk Lab",
+  "Trailing",
 ];
 const icons = [
   LayoutDashboard,
@@ -80,6 +81,7 @@ const icons = [
   FlaskConical,
   ArrowLeftRight,
   ShieldCheck,
+  Activity,
 ];
 const paths = [
   "overview",
@@ -98,6 +100,7 @@ const paths = [
   "backtesting",
   "copy-replay",
   "risk-lab",
+  "trailing",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -723,6 +726,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 16) return <Trailing />;
   if (page === 15) return <RiskLab />;
   if (page === 14) return <CopyReplay />;
   if (page === 13) return <Backtesting live={data["/smart"]} />;
@@ -1508,7 +1512,7 @@ function App() {
           Quant
         </div>
         <nav>
-          {[0, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+          {[0, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
         </nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
@@ -1536,7 +1540,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 15, 14, 13].map(link)}
+        {[0, 16, 15, 14].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1545,7 +1549,9 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[0, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+            {[0, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
+              link,
+            )}
           </nav>
         </Modal>
       )}
@@ -4335,6 +4341,338 @@ function RiskLab() {
             </>
           )}
         </>
+      )}
+    </>
+  );
+}
+
+function Trailing() {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Übersicht"),
+    [key, select] = useState("Folgeminute"),
+    [place, choose] = useState("Einzel · 3×"),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/trailing", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!d?.archive)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : d?.error || "Analyse läuft"}
+      </section>
+    );
+  const a = d.archive,
+    f = d.forward,
+    label = (x) => (x.mix ? "Portfolio" : "Einzel") + " · " + x.lev + "×",
+    options = Array.from(new Set<string>(a.rows.map(label))),
+    models = a.rows.filter((x) => label(x) === place),
+    chosen = models.find((x) => x.case === key) || models[0],
+    ref = models.find((x) => x.case === "Phase 17"),
+    methods = a.rows.filter((x) => x.case === key),
+    tabs = [
+      "Übersicht",
+      "Hebel",
+      "Ausführung",
+      "Stop-Journal",
+      "Risiko",
+      "Forward-Test",
+      "Protokoll",
+    ],
+    utc = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "—"),
+    line = (x) =>
+      points(
+        x.series.map((v, i) => [d.start + i * 86400000, v]),
+        (v) => v[1],
+      ),
+    rank = (title, rows, fn) => (
+      <Grid
+        key={title}
+        title={title}
+        labels="Variante|Trades|Offen|Brutto¹|Netto|Monat eff.|DD Minute|Stopps"
+        rows={rowsOf(rows, (x) => [
+          fn(x),
+          x.closed,
+          x.opened,
+          cash(x.gross),
+          signed(x.net),
+          signed(x.monthly),
+          pct(x.minuteDD),
+          x.stops,
+        ])}
+        info={
+          <Facts
+            obj={{
+              "¹ Brutto": "Abgeschlossene Positionen vor Kosten",
+              Netto: "Inklusive offener Positionen und Betrieb",
+              Monat: "Geometrische Rate ab 30 Tagen",
+              "DD Minute": "Rückgang auf Basis der Minutenschlusskurse",
+            }}
+          />
+        }
+      />
+    ),
+    forward = f?.result?.rows?.[0];
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={set} />
+      </div>
+      {tab !== "Forward-Test" && tab !== "Protokoll" && (
+        <div className="mirror-controls">
+          <select
+            aria-label="Portfolio und Hebel"
+            value={place}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {options.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Ausführung"
+            value={key}
+            onChange={(e) => select(e.target.value)}
+          >
+            {models.map((x) => (
+              <option key={x.case}>{x.case}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      {(failed || d.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Wiederholung nach Importfehler · " + d.error}
+        </section>
+      )}
+      {tab !== "Forward-Test" && (
+        <Metrics
+          items={[
+            ["Archiv · Tage", a.days + " / 365", Layers],
+            ["Netto", pct(chosen.net), Wallet],
+            ["Max. Rückgang", pct(chosen.minuteDD), TrendingDown],
+            ["Monat effektiv", pct(chosen.monthly), Target],
+          ]}
+        />
+      )}
+      {tab === "Übersicht" && (
+        <>
+          <section>
+            <h2>
+              {place} · {key} · USD
+            </h2>
+            {a.days > 0 && (
+              <Chart
+                identity={place + key}
+                lines={[
+                  { points: line(chosen) },
+                  { points: line(ref), color: "#e5ad68" },
+                ]}
+              />
+            )}
+            <Facts
+              obj={{
+                Gestrichelt: "Ausführung wie Phase 17",
+                Stand: date(d.stamp),
+                Fills: num(a.fills, 0),
+                Wallets: a.people,
+                "Minuten ohne Handel": num(a.gaps, 0),
+                "Letzter Archivtag": a.seconds ? num(a.seconds, 0) + " s" : "—",
+                Wiederholungen: d.retries || 0,
+                Ziel: "6,18 % pro Monat · DD ≤ 25 %",
+              }}
+            />
+            <progress max={365} value={a.days} />
+          </section>
+          {rank(place, models, (x) => x.case)}
+        </>
+      )}
+      {tab === "Hebel" && (
+        <>
+          {rank(key, methods, label)}
+          <section>
+            <h2>Risikogewichte zum Tagesbeginn</h2>
+            <Facts
+              obj={{
+                Synchron: pct(a.weights?.[0]),
+                "24 h": pct(a.weights?.[1]),
+                "7 Tage": pct(a.weights?.[2]),
+              }}
+            />
+          </section>
+        </>
+      )}
+      {tab === "Ausführung" && (
+        <Grid
+          key={place}
+          title={place + " · geschlossene Trades"}
+          labels="Szenario|Gebühren|Slippage|Funding|Stop-Abweichung|Ausfälle|Abgelehnt|Betrieb"
+          rows={rowsOf(models, (x) => [
+            x.case,
+            cash(x.fees),
+            cash(x.slip),
+            cash(x.funding),
+            cash(x.gap),
+            x.failures,
+            x.miss,
+            cash(x.ops),
+          ])}
+          info={
+            <Facts
+              obj={{
+                Abweichung:
+                  "Positiv bei schlechterem Kurs als der Stop · vor Slippage",
+                Ausfälle:
+                  "Simulierte verworfene Einstiege und wiederholte Ausstiege",
+                Abgelehnt: "Mindestgröße oder fehlende Liquidität",
+              }}
+            />
+          }
+        />
+      )}
+      {tab === "Stop-Journal" && (
+        <Grid
+          key={place + key}
+          title="Letzte Stop-Ausführungen"
+          labels="Signalminute|Coin|Richtung|Stop|Ausführung|Differenz|Netto¹"
+          rows={rowsOf(chosen.latest, (p) => [
+            date(p.trigger * 60000),
+            p.coin,
+            p.side > 0 ? "Long" : "Short",
+            num(p.threshold, 6),
+            num(p.exit, 6),
+            cash((p.threshold - p.exit) * p.q, 4),
+            cash(p.net),
+          ])}
+          info={
+            <Facts
+              obj={{ "¹ Netto": "Nach Handelskosten und Funding, vor Betrieb" }}
+            />
+          }
+        />
+      )}
+      {tab === "Risiko" &&
+        (chosen.mc ? (
+          <Grid
+            title="10.000 Pfade · 5-Tage-Blöcke"
+            labels="Modell|Verlust|DD > 25 %|Ziel erreicht|P05|Median|P95"
+            rows={rowsOf(methods, (x) => [
+              label(x),
+              pct(x.mc.loss),
+              pct(x.mc.dd25),
+              pct(x.mc.goal),
+              ...x.mc.q.map((v) => signed(v)),
+            ])}
+          />
+        ) : (
+          <section className="empty">Monte Carlo nach 365 Archiv-Tagen</section>
+        ))}
+      {tab === "Forward-Test" && (
+        <>
+          <section>
+            <h2>
+              {forward
+                ? "Abgeschlossen"
+                : f
+                  ? "Ergebnisse gesperrt"
+                  : "Start am UTC-Tageswechsel nach dem Archivlauf"}
+            </h2>
+            <Facts
+              obj={{
+                Modell: "Swing Copy · Einzel · 3× · 100 $",
+                Stop: "5 % · Folgeminute · maximal 7 Tage",
+                Zeitraum: utc(f?.start) + " bis " + utc(f?.end) + " UTC",
+                Wallets: f?.wallets ?? "—",
+                "Vollständige Tage": (f?.days || 0) + " / 30",
+                Datenerfassung: "Alle 15 Minuten · Bewertung nach Tagesende",
+                Festgeschrieben: f?.hash.slice(0, 16) || d.digest.slice(0, 16),
+              }}
+            />
+            <progress value={f?.days || 0} max={30} />
+          </section>
+          {forward && rank("Neue Daten", [forward], label)}
+        </>
+      )}
+      {tab === "Protokoll" && (
+        <section>
+          <h2>Hyperliquid · Swing Copy</h2>
+          <Facts
+            obj={{
+              Versuche: "36 Archivvarianten · 1 separater Paper-Test",
+              Kapital: "100 $ je Modell · 50 % × Hebel",
+              Einzel: "7 Tage mit 5 % Trailing-Stop",
+              Portfolio:
+                "Synchron, 24 h, 7 Tage · Gewichte aus 30 abgeschlossenen Tagen",
+              Signal: "Stop wird nach Kerzenschluss nachgezogen",
+              Folgeminute: "Erster Handel der nächsten verfügbaren Minute",
+              "Tick +1 s":
+                "Erster Handel ab einer Sekunde nach dem auslösenden Tick",
+              "Kosten ×2": "Doppelte Gebühren und Slippage · Folgeminute",
+              "Ausfall 10 %":
+                "Deterministischer Ausfall · erneuter Ausstieg in Folgeminute",
+              Stresskurs:
+                "Ungünstigster Kurs der Signalminute · Belastungstest",
+              "Phase 17": "Stopkurs oder schlechterer Eröffnungskurs",
+              Kosten:
+                "4,5 bp Taker + 4 bp Slippage · Funding stündlich · 12 $ jährlich",
+              Historie:
+                "Bekannte Stichprobe · Hyperliquid Reservoir · aggregiert · CC BY 4.0",
+              Protokoll: d.digest.slice(0, 16),
+            }}
+          />
+          <a
+            className="smart-link"
+            href="https://hydromancer.xyz"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Hydromancer
+          </a>{" "}
+          ·{" "}
+          <a
+            className="smart-link"
+            href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Reservoir
+          </a>{" "}
+          ·{" "}
+          <a
+            className="smart-link"
+            href="https://creativecommons.org/licenses/by/4.0/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            CC BY 4.0
+          </a>
+        </section>
       )}
     </>
   );
