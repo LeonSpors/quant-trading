@@ -41,6 +41,8 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/risklab": ("risklab", 8776, "/risklab"),
+    "/risk-trades": ("risklab", 8776, "/risk-trades"),
     "/mirror": ("mirror", 8775, "/mirror"),
     "/backtest": ("backtest", 8774, "/backtest"),
     "/smart": ("smart", 8773, "/smart"),
@@ -84,6 +86,8 @@ def fetch(path):
             return "", 502
         data = upstream.read()
         result = Response(data, content_type=upstream.getheader("Content-Type"))
+        if path == "/risk-trades":
+            result.headers["Content-Disposition"] = "attachment; filename=risk-trades.jsonl"
         if path == "/journal":
             result.headers["Content-Disposition"] = "attachment; filename=journal.jsonl"
         return result

@@ -882,3 +882,16 @@ aside {
     line-height: 1.05;
   }
 }
+.risk-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.risk-cell {
+  display: block;
+  border-radius: 6px;
+  margin-top: 6px;
+  padding: 14px 6px;
+  text-align: center;
+}
