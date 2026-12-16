@@ -42,6 +42,7 @@ ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
     "/selection": ("selection", 8778, "/selection"),
+    "/regime": ("regime", 8779, "/regime"),
     "/trailing": ("trailing", 8777, "/trailing"),
     "/risklab": ("risklab", 8776, "/risklab"),
     "/risk-trades": ("risklab", 8776, "/risk-trades"),

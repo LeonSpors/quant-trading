@@ -64,6 +64,7 @@ const pages = [
   "Risk Lab",
   "Trailing",
   "Einstiege",
+  "Marktphasen",
 ];
 const icons = [
   LayoutDashboard,
@@ -84,6 +85,7 @@ const icons = [
   ShieldCheck,
   Activity,
   Target,
+  Layers,
 ];
 const paths = [
   "overview",
@@ -104,6 +106,7 @@ const paths = [
   "risk-lab",
   "trailing",
   "selection",
+  "regime",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -729,6 +732,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 18) return <RegimeLab />;
   if (page === 17) return <SelectionLab />;
   if (page === 16) return <Trailing />;
   if (page === 15) return <RiskLab />;
@@ -1516,9 +1520,9 @@ function App() {
           Quant
         </div>
         <nav>
-          {[0, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
-            link,
-          )}
+          {[
+            0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
+          ].map(link)}
         </nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
@@ -1546,7 +1550,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 17, 16, 15].map(link)}
+        {[0, 18, 17, 16].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1555,9 +1559,9 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[0, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
-              link,
-            )}
+            {[
+              0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
+            ].map(link)}
           </nav>
         </Modal>
       )}
@@ -4977,6 +4981,316 @@ function SelectionLab() {
                 "Bekannte Historie · feste Auswahl von acht Coins · mögliche Auswahlverzerrung",
               Validierung:
                 "30 neue Tage mit festgeschriebenen Wallets · Ergebnisse erst nach Abschluss",
+              Protokoll: d.digest.slice(0, 16),
+            }}
+          />
+        </section>
+      )}
+    </>
+  );
+}
+
+function RegimeLab() {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Marktfilter"),
+    [lev, choose] = useState(2),
+    [key, select] = useState("Folgeminute"),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/regime", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!d?.archive)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : d?.error || "Analyse läuft"}
+      </section>
+    );
+  const a = d.archive,
+    f = d.forward,
+    tabs = [
+      "Marktfilter",
+      "Mix",
+      "Streuung",
+      "Historie",
+      "Zusatztest",
+      "Forward-Test",
+      "Protokoll",
+    ],
+    base = ["Bestätigung", "Marktfilter"],
+    label = (x) => x.name + (x.lev === 1 ? "" : " · " + x.lev + "×"),
+    rows = (b) => b.rows.filter((x) => x.case === key),
+    table = (title, list, hour = false) => (
+      <Grid
+        key={title + key}
+        title={title}
+        limit={14}
+        labels={
+          "Regel|Brutto|Handel inkl. Funding|Betrieb|Netto|Monat eff.|DD " +
+          (hour ? "Stunde" : "Minute") +
+          "|t|Beide Ziele"
+        }
+        rows={rowsOf(list, (x) => [
+          label(x),
+          cash(x.gross),
+          cash(x.cost),
+          cash(x.ops),
+          signed(x.net),
+          signed(x.monthly),
+          pct(x.ddMax),
+          num(x.t),
+          x.hit == null ? "—" : x.hit ? "Ja" : "Nein",
+        ])}
+        info={
+          <Facts
+            obj={{
+              Ziel: "Geometrisch ≥ 6,18 % netto pro Monat ab 30 Tagen · Drawdown < 20 %",
+              Basis: "100 $ je Konto · offene Positionen zum Schlusskurs",
+              t: "Tagesrenditen · deskriptiv bei Mehrfachtests",
+            }}
+          />
+        }
+      />
+    ),
+    corr = (b) => (
+      <Grid
+        key={key}
+        title="Korrelation der täglichen Nettorenditen"
+        labels="Strategie|Vergleich|Pearson ab 30 Tagen"
+        rows={rowsOf(
+          b.pairs.filter((x) => x.case === key),
+          (x) => [
+            x.left,
+            x.right + (x.lev === 1 ? "" : " · " + x.lev + "×"),
+            num(x.corr, 3),
+          ],
+        )}
+      />
+    ),
+    compare = (name, other) => (
+      <section>
+        <h2>
+          {name} und {other} · {lev}× · USD
+        </h2>
+        {a.days > 0 && (
+          <Chart
+            identity={"regime" + name + key + lev}
+            lines={[name, other].map((n, i) => ({
+              points: points(
+                rows(a)
+                  .find((x) => x.lev === lev && x.name === n)
+                  .series.map((v, j) => [d.start + j * 86400000, v]),
+                (v) => v[1],
+              ),
+              ...(i ? { color: "#e5ad68" } : {}),
+            }))}
+          />
+        )}
+        <Facts
+          obj={{
+            Gestrichelt: other,
+            Stand: date(d.stamp),
+            Wallets: a.people,
+            Fills: num(a.fills, 0),
+            "Minuten ohne Handel": num(a.gaps, 0),
+          }}
+        />
+        <progress max={365} value={a.days} />
+      </section>
+    );
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={set} />
+      </div>
+      {(failed || d.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Wiederholung nach Importfehler · " + d.error}
+        </section>
+      )}
+      {tab !== "Protokoll" && (
+        <div className="mirror-controls">
+          <select
+            aria-label="Kostenmodell"
+            value={key}
+            onChange={(e) => select(e.target.value)}
+          >
+            <option value="Folgeminute">Standard</option>
+            <option>Kosten ×2</option>
+          </select>
+          {["Marktfilter", "Mix"].includes(tab) && (
+            <select
+              aria-label="Hebel im Chart"
+              value={lev}
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              <option value={2}>2×</option>
+              <option value={3}>3×</option>
+            </select>
+          )}
+        </div>
+      )}
+      {tab === "Marktfilter" && (
+        <>
+          <Metrics
+            items={[
+              ["Archiv · Tage", a.days + " / 365", Layers],
+              ["Long", a.regimes.Long, Activity],
+              ["Short", a.regimes.Short, TrendingDown],
+              ["Pause", a.regimes.Pause, ShieldCheck],
+            ]}
+          />
+          {table(
+            "Hyperliquid · bestätigte Einstiege",
+            rows(a).filter((x) => base.includes(x.name)),
+          )}
+          {compare("Marktfilter", "Bestätigung")}
+          <Facts
+            obj={{
+              "Blockierte Signale · 2×": rows(a).find(
+                (x) => x.name === "Marktfilter" && x.lev === 2,
+              ).blocked,
+              "Blockierte Signale · 3×": rows(a).find(
+                (x) => x.name === "Marktfilter" && x.lev === 3,
+              ).blocked,
+            }}
+          />
+        </>
+      )}
+      {tab === "Mix" && (
+        <>
+          {table("Kapitalaufteilung · 50 / 25 / 25", rows(a))}
+          {compare("Mix mit Filter", "Mix")}
+        </>
+      )}
+      {tab === "Streuung" && (
+        <>
+          {corr(a)}
+          {table(
+            "Einzelstrategien und Marktpaar",
+            rows(a).filter((x) => x.lev === 1),
+          )}
+        </>
+      )}
+      {tab === "Historie" && (
+        <>
+          {d.older ? (
+            <>
+              {table(
+                "Bybit Linear · 18.11.2022 – 17.11.2025",
+                rows(d.older),
+                true,
+              )}
+              {corr(d.older)}
+              <section>
+                <Facts
+                  obj={{
+                    Daten:
+                      "1.096 Tage · Stundenkurse und Funding · ohne Wallets",
+                    Modell:
+                      "0,25 % Gebühr pro Seite als Kostenannahme · 0,04 % Slippage · keine Aussage zur Verfügbarkeit bei Bybit EU",
+                  }}
+                />
+              </section>
+            </>
+          ) : (
+            <section>
+              {d.olderError
+                ? "Datenabruf wird wiederholt · " + d.olderError
+                : "Stundenkurse und Funding werden geprüft"}
+            </section>
+          )}
+        </>
+      )}
+      {tab === "Zusatztest" && (
+        <>
+          <section>
+            <h2>Hyperliquid · 18.11.2026 – 14.12.2026</h2>
+            <Facts
+              obj={{
+                Tage: (d.extraDays || 0) + " / 27",
+                Status: d.extra ? "Abgeschlossen" : "Versiegelt",
+                Start: "Neue Konten mit historischen Kursen und Wallet-Rängen",
+                Auswertung:
+                  "27 Tage · Gesamtrendite und Drawdown ohne Monatshochrechnung",
+              }}
+            />
+            <progress max={27} value={d.extraDays || 0} />
+          </section>
+          {d.extra && table("Zusätzliche Wallet-Daten", rows(d.extra))}
+        </>
+      )}
+      {tab === "Forward-Test" && (
+        <>
+          <section>
+            <h2>30 Tage · Paper</h2>
+            <Facts
+              obj={{
+                Status: f?.result
+                  ? "Abgeschlossen"
+                  : f
+                    ? "Versiegelt"
+                    : "Start nach Zusatztest",
+                Tage: (f?.days || 0) + " / 30",
+                Start: f ? date(f.start) : "—",
+                Ende: f ? date(f.end) : "—",
+                Wallets: f?.wallets ?? "—",
+                Protokoll: f?.hash.slice(0, 16) || d.digest.slice(0, 16),
+              }}
+            />
+            <progress max={30} value={f?.days || 0} />
+          </section>
+          {f?.result && table("Forward-Test", rows(f.result))}
+        </>
+      )}
+      {tab === "Protokoll" && (
+        <section>
+          <h2>Marktphase und Streuung</h2>
+          <Facts
+            obj={{
+              Konten:
+                "24 auf Hyperliquid · 8 im älteren Kursvergleich · je zur Hälfte mit doppelten Handelskosten",
+              Bestätigung:
+                "5 Minuten · 50 % Kapital mit 2× oder 3× · 5 % Trailing · maximal 7 Tage",
+              Marktfilter:
+                "BTC-Richtung über 7 Tage · ab 5 % Tagesbewegung oder bei Gleichstand pausieren neue Copy-Einstiege",
+              Mix: "50 $ Copy · 25 $ BTC · 25 $ ETH · getrennte Teilkonten",
+              Trend: "BTC folgt der 20-Tage-Richtung",
+              Gegenbewegung: "ETH handelt gegen Tagesbewegungen ab 2 %",
+              Marktpaar: "Je 50 $ · bei aktivem Filter nur in BTC-Richtung",
+              Ausführung:
+                "Copy in der Folgeminute · Marktsignale nach UTC-Tagesschluss ab nächster Kerze",
+              Kosten:
+                "Hyperliquid 0,045 % je Seite · ab 0,04 % Slippage · Funding · 12 $ Betrieb pro Jahr",
+              Stress: "Doppelte Gebühren und Basisslippage",
+              Grenzen:
+                "Bekanntes Archivjahr · feste Coin-Auswahl · mögliche Auswahlverzerrung · Korrelation belegt keine Unabhängigkeit",
               Protokoll: d.digest.slice(0, 16),
             }}
           />
