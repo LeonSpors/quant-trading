@@ -1,0 +1,7 @@
+*
+!mirror*.py
+!history*.py
+!smart_rules.py
+!risklab*.py
+!trail*.py
+!selection*.py
