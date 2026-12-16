@@ -129,6 +129,27 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  selection:
+    build:
+      context: ./code
+      dockerfile: Selection.Dockerfile
+    restart: unless-stopped
+    mem_limit: 1536m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - selection_data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8778/health',timeout=4).read()"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   trailing:
     build:
       context: ./code
@@ -212,6 +233,7 @@ services:
 volumes:
   intelligence_data:
   discovery_data:
+  selection_data:
   trailing_data:
   risklab_data:
   mirror_data:

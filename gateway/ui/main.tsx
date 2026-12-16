@@ -63,6 +63,7 @@ const pages = [
   "Copy Replay",
   "Risk Lab",
   "Trailing",
+  "Einstiege",
 ];
 const icons = [
   LayoutDashboard,
@@ -82,6 +83,7 @@ const icons = [
   ArrowLeftRight,
   ShieldCheck,
   Activity,
+  Target,
 ];
 const paths = [
   "overview",
@@ -101,6 +103,7 @@ const paths = [
   "copy-replay",
   "risk-lab",
   "trailing",
+  "selection",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -726,6 +729,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 17) return <SelectionLab />;
   if (page === 16) return <Trailing />;
   if (page === 15) return <RiskLab />;
   if (page === 14) return <CopyReplay />;
@@ -1512,7 +1516,9 @@ function App() {
           Quant
         </div>
         <nav>
-          {[0, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+          {[0, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
+            link,
+          )}
         </nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
@@ -1540,7 +1546,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 16, 15, 14].map(link)}
+        {[0, 17, 16, 15].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1549,7 +1555,7 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[0, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
+            {[0, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(
               link,
             )}
           </nav>
@@ -4672,6 +4678,308 @@ function Trailing() {
           >
             CC BY 4.0
           </a>
+        </section>
+      )}
+    </>
+  );
+}
+
+function SelectionLab() {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Vergleich"),
+    [key, select] = useState("Folgeminute"),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/selection", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!d?.archive)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : d?.error || "Analyse läuft"}
+      </section>
+    );
+  const a = d.archive,
+    f = d.forward,
+    result = f?.result,
+    tabs = [
+      "Vergleich",
+      "Kosten",
+      "Zufall",
+      "Ausfälle",
+      "Forward-Test",
+      "Protokoll",
+    ],
+    base = [
+      "Referenz",
+      "Volatilität",
+      "Bestätigung",
+      "Pause",
+      "Positionsgröße",
+    ],
+    trials = a.rows.filter((x) => base.includes(x.rule) && x.case === key),
+    reference = trials.find((x) => x.rule === "Referenz" && x.lev === 2),
+    control = trials.find((x) => x.rule === "Referenz" && x.lev === 3),
+    line = (x) =>
+      points(
+        x.series.map((v, i) => [d.start + i * 86400000, v]),
+        (v) => v[1],
+      ),
+    label = (x) => x.rule + " · " + x.lev + "×",
+    table = (title, rows) => (
+      <Grid
+        key={title}
+        title={title}
+        limit={16}
+        labels="Regel|Trades|Offen|Brutto¹|Netto|Monat eff.|DD Minute|t|Beide Ziele"
+        rows={rowsOf(rows, (x) => [
+          label(x),
+          x.trades,
+          x.opened,
+          cash(x.gross),
+          signed(x.net),
+          signed(x.monthly),
+          pct(x.minuteDD),
+          num(x.t),
+          x.pass == null ? "—" : x.pass ? "Ja" : "Nein",
+        ])}
+        info={
+          <Facts
+            obj={{
+              "¹ Brutto": "Geschlossene Trades vor Kosten",
+              Netto: "Inklusive offener Positionen und Betrieb",
+              Ziel: "Geometrisch ≥ 6,18 % pro Monat ab 30 Tagen · Drawdown < 20 % auf Minutenschlussbasis",
+              t: "Tagesrenditen · deskriptiv bei Mehrfachtests",
+            }}
+          />
+        }
+      />
+    ),
+    random = (b) => (
+      <Grid
+        title="10 % der Einstiege zufällig auslassen"
+        labels="Hebel|Läufe|Netto P5|Median|P95|DD Median|Besser als Referenz|Beide Ziele"
+        rows={rowsOf(b.random, (x) => [
+          x.lev + "×",
+          x.n,
+          signed(x.q[0]),
+          signed(x.q[1]),
+          signed(x.q[2]),
+          pct(x.dd),
+          x.better,
+          x.hits ?? "—",
+        ])}
+        info={
+          <Facts
+            obj={{
+              Spanne: "5., 50. und 95. Perzentil der Gesamtrendite",
+              Vergleich: "Folgeminute mit gleichem Hebel",
+              Zufall: "100 feste Folgen pro Hebel auf demselben Marktverlauf",
+            }}
+          />
+        }
+      />
+    ),
+    audit = (b) => (
+      <>
+        {table(
+          "Ausfälle · Folgeminute",
+          b.rows.filter(
+            (x) =>
+              !base.includes(x.rule) ||
+              (x.rule === "Referenz" && x.case === "Folgeminute"),
+          ),
+        )}
+        <Grid
+          title="Ausgelassene Einstiege"
+          labels="Zeit|Coin|Hebel|Modell|Referenz netto"
+          rows={rowsOf([...b.omitted].reverse(), (x) => [
+            date(x.m * 60000),
+            x.coin,
+            x.lev + "×",
+            x.rule,
+            cash(x.net),
+          ])}
+          info={
+            <Facts
+              obj={{
+                Zuordnung:
+                  "Selbe Minute, Wallet und Coin · abgeschlossener Referenztrade nach Handelskosten und Funding",
+                Differenz:
+                  "Abweichende Folgepositionen können den Gesamteffekt verändern",
+              }}
+            />
+          }
+        />
+      </>
+    );
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={set} />
+      </div>
+      {(failed || d.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Wiederholung nach Importfehler · " + d.error}
+        </section>
+      )}
+      {["Vergleich", "Kosten"].includes(tab) && (
+        <div className="mirror-controls">
+          <select
+            aria-label="Ausführung"
+            value={key}
+            onChange={(e) => select(e.target.value)}
+          >
+            {["Folgeminute", "Tick +1 s", "Kosten ×2"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      {tab === "Vergleich" && (
+        <>
+          <Metrics
+            items={[
+              ["Archiv · Tage", a.days + " / 365", Layers],
+              ["Testkonten", a.accounts, Wallet],
+              [
+                "Beide Ziele · " + key,
+                a.days >= 30
+                  ? trials.filter((x) => x.pass).length + " / 10"
+                  : "—",
+                Target,
+              ],
+              ["Fills", num(a.fills, 0), Activity],
+            ]}
+          />
+          {table("Einstieg und Risiko · " + key, trials)}
+          <section>
+            <h2>Referenz · 2× und 3× · USD</h2>
+            {a.days > 0 && (
+              <Chart
+                identity={"selection" + key}
+                lines={[
+                  { points: line(reference) },
+                  { points: line(control), color: "#e5ad68" },
+                ]}
+              />
+            )}
+            <Facts
+              obj={{
+                Gestrichelt: "3×",
+                Stand: date(d.stamp),
+                Wallets: a.people,
+                "Minuten ohne Handel": num(a.gaps, 0),
+              }}
+            />
+            <progress max={365} value={a.days} />
+          </section>
+        </>
+      )}
+      {tab === "Kosten" && (
+        <Grid
+          key={key}
+          title={"Geschlossene Trades · " + key}
+          labels="Regel|Stopps|Brutto|Handel inkl. Funding|Betrieb gesamt|Netto inkl. offen"
+          rows={rowsOf(trials, (x) => [
+            label(x),
+            x.stops,
+            cash(x.gross),
+            cash(x.cost),
+            cash(x.ops),
+            signed(x.net),
+          ])}
+        />
+      )}
+      {tab === "Zufall" && random(a)}
+      {tab === "Ausfälle" && audit(a)}
+      {tab === "Forward-Test" && (
+        <>
+          <section>
+            <h2>30 Tage · Paper</h2>
+            <Facts
+              obj={{
+                Status: result
+                  ? "Abgeschlossen"
+                  : f
+                    ? "Versiegelt"
+                    : "Start nach Archivlauf",
+                Tage: (f?.days || 0) + " / 30",
+                Start: f ? date(f.start) : "—",
+                Ende: f ? date(f.end) : "—",
+                Ausführung: "Folgeminute · 216 Konten",
+                Protokoll: f?.hash.slice(0, 16) || d.digest.slice(0, 16),
+              }}
+            />
+            <progress max={30} value={f?.days || 0} />
+          </section>
+          {result && (
+            <>
+              {table(
+                "Forward-Test",
+                result.rows.filter((x) => base.includes(x.rule)),
+              )}
+              {random(result)}
+              {audit(result)}
+            </>
+          )}
+        </>
+      )}
+      {tab === "Protokoll" && (
+        <section>
+          <h2>Sechs Tests · Hyperliquid</h2>
+          <Facts
+            obj={{
+              Referenz:
+                "100 $ · 50 % Kapital · 2× und 3× · 7 Tage · 5 % Trailing",
+              Zufall: "10 % Einstiege auslassen · je 100 Wiederholungen",
+              Volatilität:
+                "Hebel bis zum Limit · 60 % geteilt durch annualisierte Volatilität der letzten 24 Stundenrenditen · Start 1×",
+              Bestätigung:
+                "Nach 5 Minuten in Signalrichtung und weiterhin offene Quelle · Einstieg nächste Minute",
+              Pause: "24 Stunden nach jedem Nettoverlust",
+              Positionsgröße:
+                "Ab 10 % Rückgang halber Einsatz · ab 15 % ein Viertel",
+              Ausfälle:
+                "10 % · Einstieg, Ausstieg und beide getrennt nachgespielt",
+              Kosten:
+                "0,045 % Gebühr und ab 0,04 % Slippage je Seite · Funding · 12 $ Betrieb pro Jahr",
+              "Kosten ×2": "Doppelte Gebühren und Slippage · Folgeminute",
+              "Tick +1 s":
+                "Erster Handel mindestens eine Sekunde nach Stop · ohne Orderbuch",
+              Archiv:
+                "Bekannte Historie · feste Auswahl von acht Coins · mögliche Auswahlverzerrung",
+              Validierung:
+                "30 neue Tage mit festgeschriebenen Wallets · Ergebnisse erst nach Abschluss",
+              Protokoll: d.digest.slice(0, 16),
+            }}
+          />
         </section>
       )}
     </>
