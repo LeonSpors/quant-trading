@@ -108,6 +108,27 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  risklab:
+    build:
+      context: ./code
+      dockerfile: RiskLab.Dockerfile
+    restart: unless-stopped
+    mem_limit: 1024m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - risklab_data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8776/health',timeout=4).read()"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   mirror:
     build:
       context: ./code
@@ -170,6 +191,7 @@ services:
 volumes:
   intelligence_data:
   discovery_data:
+  risklab_data:
   mirror_data:
   backtest_data:
   smart_data:

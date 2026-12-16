@@ -61,6 +61,7 @@ const pages = [
   "Smart Money",
   "Backtesting",
   "Copy Replay",
+  "Risk Lab",
 ];
 const icons = [
   LayoutDashboard,
@@ -78,6 +79,7 @@ const icons = [
   TrendingDown,
   FlaskConical,
   ArrowLeftRight,
+  ShieldCheck,
 ];
 const paths = [
   "overview",
@@ -95,6 +97,7 @@ const paths = [
   "smart-money",
   "backtesting",
   "copy-replay",
+  "risk-lab",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -720,6 +723,7 @@ function Dashboard({ page, tab, data }) {
       limit={page ? 10 : 5}
     />
   );
+  if (page === 15) return <RiskLab />;
   if (page === 14) return <CopyReplay />;
   if (page === 13) return <Backtesting live={data["/smart"]} />;
   if (page === 12)
@@ -1504,7 +1508,7 @@ function App() {
           Quant
         </div>
         <nav>
-          {[0, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+          {[0, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
         </nav>
         <form action="/logout" method="post">
           <Button variant="ghost">
@@ -1532,7 +1536,7 @@ function App() {
         />
       </main>
       <nav className="bottom">
-        {[0, 14, 13, 12].map(link)}
+        {[0, 15, 14, 13].map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1541,7 +1545,7 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[0, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
+            {[0, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8].map(link)}
           </nav>
         </Modal>
       )}
@@ -3910,6 +3914,427 @@ function CopyReplay() {
             CC BY 4.0
           </a>
         </section>
+      )}
+    </>
+  );
+}
+
+function RiskLab() {
+  const [d, show] = useState<any>(null),
+    [tab, set] = useState("Übersicht"),
+    [key, select] = useState("Risikogewichtet · 3×"),
+    [place, choose] = useState("Tagesmodell"),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/risklab", { cache: "no-store" });
+        if (res.redirected) {
+          location.replace("/login");
+          return;
+        }
+        if (!res.ok) throw Error();
+        const payload = await res.json();
+        if (!stopped) {
+          show(payload);
+          fail(false);
+        }
+      } catch {
+        if (!stopped) fail(true);
+      }
+      if (!stopped) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!d?.daily)
+    return (
+      <section className="empty">
+        {failed ? "Dienst nicht erreichbar" : d?.error || "Analyse läuft"}
+      </section>
+    );
+  const replay = d.replay,
+    minute = place === "Minuten-Replay",
+    group = minute ? replay : d.daily,
+    list = group?.rows || [],
+    ref = list.find((x) => x.mode === (minute ? "Referenz" : "7 Tage · 3×")),
+    active = list.find((x) => x.mode === key) || ref,
+    tabs = [
+      "Übersicht",
+      "Portfolios",
+      "Monate",
+      "Risiko",
+      "Korrelation",
+      "Stops",
+      "Stresstest",
+      "Trader",
+      "Journal",
+      "Prüfung",
+    ],
+    change = (t) => {
+      set(t);
+      if (["Stops", "Stresstest", "Trader", "Journal"].includes(t) && !minute) {
+        choose("Minuten-Replay");
+        select("Referenz");
+      }
+    },
+    chart = (x, dd = false) => {
+      let peak = 100;
+      return points(
+        x.series.map((v, i) => {
+          peak = Math.max(v, peak);
+          return [d.start + i * 86400000, dd ? 100 * (v / peak - 1) : v];
+        }),
+        (v) => v[1],
+      );
+    },
+    labels = ["Synchron", "24 h", "7 Tage"],
+    monte = list.filter((x) => x.mc),
+    table = (title, rows) => (
+      <Grid
+        key={title + place}
+        title={title}
+        limit={16}
+        labels="Variante|Netto|Monat eff.|DD Tag|DD Minute|t|Zielmonate"
+        rows={rowsOf(rows, (x) => [
+          x.mode,
+          signed(x.net),
+          signed(x.monthly),
+          pct(x.dd),
+          pct(x.minuteDD),
+          num(x.t),
+          x.goal,
+        ])}
+        info={
+          <Facts
+            obj={{
+              Monat: "Geometrisch aus dem gesamten Zeitraum · ab 30 Tagen",
+              Zielmonate: "Volle Kalendermonate ≥ 6,18 % · ohne Randmonate",
+              Statistik: "t ≈ Sharpe × √Jahre · ohne Mehrfachtestkorrektur",
+            }}
+          />
+        }
+      />
+    ),
+    dd = (x) => x.minuteDD ?? x.dd,
+    heat = (v) => (
+      <span
+        className="risk-cell"
+        style={{
+          backgroundColor:
+            (v >= 0 ? "rgba(45,203,157," : "rgba(244,97,111,") +
+            Math.min(0.6, 0.06 + Math.abs(v) * 1.5) +
+            ")",
+        }}
+      >
+        {pct(v, 1)}
+      </span>
+    );
+  return (
+    <>
+      <div className="profit-head smart history">
+        <Tabs items={tabs} value={tab} set={change} />
+      </div>
+      <div className="mirror-controls">
+        <select
+          aria-label="Datenbasis"
+          value={place}
+          onChange={(e) => {
+            choose(e.target.value);
+            select(
+              e.target.value === "Tagesmodell"
+                ? "Risikogewichtet · 3×"
+                : "Referenz",
+            );
+            set("Übersicht");
+          }}
+        >
+          <option>Tagesmodell</option>
+          <option>Minuten-Replay</option>
+        </select>
+        <select
+          aria-label="Risikomodell"
+          value={active?.mode || ""}
+          onChange={(e) => select(e.target.value)}
+        >
+          {list.map((x) => (
+            <option key={x.mode}>{x.mode}</option>
+          ))}
+        </select>
+      </div>
+      {(failed || d.error) && (
+        <section className="down">
+          {failed
+            ? "Verbindung unterbrochen"
+            : "Wiederholung nach Importfehler · " + d.error}
+        </section>
+      )}
+      {active && (
+        <>
+          <Metrics
+            items={[
+              ["Replay-Tage", (replay?.days || 0) + " / 365", Activity],
+              ["Netto", pct(active.net), Wallet],
+              ["Max. Rückgang", pct(dd(active)), TrendingDown],
+              ["Monat effektiv", pct(active.monthly), Target],
+            ]}
+          />
+          {tab === "Übersicht" && (
+            <>
+              <section>
+                <h2>{active.mode} · USD</h2>
+                {active.series.length > 1 && (
+                  <Chart
+                    identity={place + active.mode}
+                    lines={[
+                      { points: chart(active) },
+                      { points: chart(ref), color: "#e5ad68" },
+                    ]}
+                  />
+                )}
+                <Facts
+                  obj={{
+                    Referenz: ref.mode + " · gestrichelt",
+                    Datenbasis: place,
+                    Minutenimport: d.stage,
+                    "Verarbeitete Fills": num(replay?.fills, 0),
+                    "Minuten ohne Handel": num(replay?.gaps, 0),
+                    "Adaptiver Einsatz": pct(replay?.scale),
+                    "Ziel pro Monat": "6,18 %",
+                  }}
+                />
+                <progress max={365} value={replay?.days || 0} />
+              </section>
+              <section>
+                <h2>Rückgang vom Höchststand · Tagesende in %</h2>
+                {active.series.length > 1 && (
+                  <Chart
+                    identity={"dd" + place + active.mode}
+                    lines={[
+                      { points: chart(active, true) },
+                      { points: chart(ref, true), color: "#e5ad68" },
+                    ]}
+                  />
+                )}
+              </section>
+            </>
+          )}
+          {tab === "Portfolios" && table("Rendite und Risiko", list)}
+          {tab === "Monate" && (
+            <section>
+              <h2>Monatsrenditen · UTC</h2>
+              <div className="risk-months">
+                {Object.entries(active.months).map(([m, v]) => (
+                  <div key={m}>
+                    {m}
+                    {heat(v)}
+                  </div>
+                ))}
+              </div>
+              <p>Erster und letzter Monat anteilig</p>
+            </section>
+          )}
+          {tab === "Risiko" &&
+            (monte.length ? (
+              <Grid
+                title="10.000 Pfade · 365 Tage"
+                limit={16}
+                info={
+                  <Facts
+                    obj={{
+                      Methode: "5-Tage-Blöcke · Tagesrenditen mit Zurücklegen",
+                      Ziel: "6,18 % monatlich aufgezinst",
+                      Grenze: "Historische Häufigkeiten · keine Prognose",
+                    }}
+                  />
+                }
+                labels="Variante|Verlust|DD > 25 %|Ziel erreicht|P05|Median|P95|DD P95"
+                rows={rowsOf(monte, (x) => [
+                  x.mode,
+                  pct(x.mc.loss),
+                  pct(x.mc.dd25),
+                  pct(x.mc.goal),
+                  ...x.mc.q.map((v) => signed(v)),
+                  pct(x.mc.tail),
+                ])}
+              />
+            ) : (
+              <section>Monte Carlo nach 365 Replay-Tagen</section>
+            ))}
+          {tab === "Korrelation" && (
+            <Grid
+              title="Swing Copy · 3× · 365 Tage"
+              labels="Ausstieg|Synchron|24 h|7 Tage"
+              rows={rowsOf(d.daily.corr, (r, i) => [
+                labels[i],
+                ...r.map((v) => num(v, 3)),
+              ])}
+            />
+          )}
+          {tab === "Stops" && (
+            <>
+              {table(
+                "Stop-Vergleich · Hyperliquid 3×",
+                list.filter((x) =>
+                  [
+                    "Referenz",
+                    "Fest",
+                    "ATR",
+                    "Trailing",
+                    "Zeit",
+                    "Portfoliostopp",
+                  ].includes(x.mode),
+                ),
+              )}
+              <section>
+                <Facts
+                  obj={{
+                    Fest: "5 % Kursverlust",
+                    ATR: "3 × mittlere True Range der letzten 60 Handelsminuten",
+                    Trailing: "5 % Abstand · Anpassung nach Kerzenschluss",
+                    Zeit: "3 statt 7 Tage",
+                    Portfoliostopp:
+                      "15 % Rückgang · Ausstieg beim nächsten Handel · 7 Tage Pause",
+                    Referenz: "7 Tage · ohne zusätzlichen Stop",
+                  }}
+                />
+              </section>
+            </>
+          )}
+          {tab === "Stresstest" && (
+            <Grid
+              title="Geschlossene Trades · USD"
+              limit={16}
+              labels="Modell|Trades|Brutto|Kosten¹|Long²|Short²|Ohne Top 3 Trades³|Ohne Top 3 Trader³"
+              info={
+                <Facts
+                  obj={{
+                    "¹ Kosten": "Gebühren, Slippage und Funding",
+                    "² Richtung": "Vor Betrieb",
+                    "³ Sensitivität":
+                      "Gebuchte Gewinne abgezogen, inklusive Betrieb · keine Neuskalierung",
+                    Ausfall: "10 % deterministischer Signalausfall",
+                    Verzug: "5 Minuten zusätzlich",
+                  }}
+                />
+              }
+              rows={rowsOf(list, (x) => [
+                x.mode,
+                x.closed,
+                cash(x.gross),
+                cash(x.cost),
+                cash(x.long),
+                cash(x.short),
+                cash(x.withoutTrades),
+                cash(x.withoutTraders),
+              ])}
+            />
+          )}
+          {tab === "Trader" && (
+            <Grid
+              key={active.mode}
+              title="Ergebnisbeiträge vor Betrieb"
+              labels="Trader-ID|Abschlüsse|Netto|Anteil Abschlüsse"
+              rows={rowsOf(active.traders, (x) => [
+                x[0],
+                x[1],
+                cash(x[2]),
+                pct(x[1] / active.closed),
+              ])}
+            />
+          )}
+          {tab === "Journal" && (
+            <>
+              <a className="smart-link" href="/risk-trades" download>
+                Handelsjournal · alle abgeschlossenen Trades herunterladen
+              </a>
+              <Grid
+                key={active.mode}
+                title="Letzte Ausstiege"
+                labels="Zeit|Coin|Richtung|Grund|Dauer h|MAE|MFE|Netto"
+                rows={rowsOf(active.latest, (x) => [
+                  date(x.end * 60000),
+                  x.coin,
+                  x.side === 1 ? "Long" : "Short",
+                  x.reason,
+                  num((x.end - x.start) / 60, 1),
+                  cash(x.mae),
+                  cash(x.mfe),
+                  cash(x.net),
+                ])}
+              />
+            </>
+          )}
+          {tab === "Prüfung" && (
+            <>
+              <Grid
+                title="Walk-forward · Auswahl aus vorigen 90 Tagen"
+                labels="Tage|Auswahl|Vorlauf|Folgefenster"
+                rows={rowsOf(group.walk, (x) => [
+                  x.start + 1 + "–" + x.end,
+                  x.name,
+                  signed(x.prior),
+                  signed(x.next),
+                ])}
+              />
+              <section>
+                <h2>Versuchsplan</h2>
+                <Facts
+                  obj={{
+                    Stichprobe:
+                      "365 bekannte Tage · 14 Tagesmodelle und 16 Minutenmodelle",
+                    Status: "Explorativ · 100 $ · keine Echtgeldorders",
+                    "Drittel / Fokus / Langfristig":
+                      "Synchron, 24 h, 7 Tage · gleich / 25–25–50 / 20–20–60 %",
+                    Risikogewichtet: "30 Vortage · Volatilität und Korrelation",
+                    Adaptiv:
+                      "30 % Volatilitätsziel · halber Einsatz ab 10 % Referenzverlust · Pause ab 20 %",
+                    Minutenlimits:
+                      "Eine Position je Trader und Coin · gleichgerichtete Korrelation ab 0,7 gesperrt im adaptiven Modell",
+                    Kosten:
+                      "4,5 bp Taker + 4 bp Slippage · Funding stündlich · 12 $ Betrieb pro Jahr",
+                    Daten:
+                      "Hydromancer Hyperliquid Reservoir · aggregiert · CC BY 4.0",
+                    Protokoll: d.digest.slice(0, 16),
+                    Stand: date(d.stamp),
+                  }}
+                />
+                <a
+                  className="smart-link"
+                  rel="noreferrer"
+                  target="_blank"
+                  href="https://hydromancer.xyz"
+                >
+                  Hydromancer
+                </a>{" "}
+                ·{" "}
+                <a
+                  className="smart-link"
+                  rel="noreferrer"
+                  target="_blank"
+                  href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir"
+                >
+                  Reservoir
+                </a>{" "}
+                ·{" "}
+                <a
+                  className="smart-link"
+                  href="https://creativecommons.org/licenses/by/4.0/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  CC BY 4.0
+                </a>
+              </section>
+            </>
+          )}
+        </>
       )}
     </>
   );
