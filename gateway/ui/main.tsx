@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-table";
 import {
   LayoutDashboard,
+  PanelLeft,
   Plus,
   Wallet,
   Layers,
@@ -47,6 +48,8 @@ import "@fontsource-variable/geist-mono/index.css";
 import "./style.css";
 import { groups, type Revision } from "./platform";
 import { Overview, Profiles } from "./workspace";
+import { ReportStatus, useResults } from "./results";
+import "./platform.css";
 
 const pages = [
   "Übersicht",
@@ -377,7 +380,7 @@ function Performance({ lab, fixed = -1, single = false }) {
           {[1, 7, 30, 0].map((v) => (
             <button
               key={v}
-              className={range === v ? "on" : ""}
+              aria-pressed={range===v} className={range === v ? "on" : ""}
               onClick={() => period(v)}
             >
               {v ? v + "T" : "Alle"}
@@ -624,9 +627,9 @@ function Grid({
 }
 function Metrics({ items }) {
   return (
-    <div className="metrics">
+    <div className="metrics" role="group" aria-label="Kennzahlen">
       {items.map(([name, value, Icon], i) => (
-        <article key={i}>
+        <article key={i} className="metric-card">
           <div>
             {Icon && <Icon size={16} />}
             {name}
@@ -642,7 +645,7 @@ function Tabs({ items, value, set }) {
     <div className="tabs">
       {items.map((x) => (
         <button
-          className={x === value ? "on" : ""}
+          aria-pressed={x===value} className={x === value ? "on" : ""}
           key={x}
           onClick={() => set(x)}
         >
@@ -676,7 +679,7 @@ function Dashboard({ page, tab, data }) {
       set={(v) => (location.hash = paths[page] + "/" + v)}
     />
   );
-  const waiting = <section className="empty">Daten ausstehend</section>;
+  const waiting = <section role="status" className="empty">Daten ausstehend</section>;
   const fills = [...(lab?.events || []), ...(m?.events || [])]
     .filter((x) => x.fee != null)
     .sort((a, b) => b.t - a.t);
@@ -1503,6 +1506,8 @@ function App() {
     };
   }, []);
   const [drafts, setDrafts] = useState<Revision[]>([]);
+  const results = useResults();
+  const [wide, expand] = useState(false);
   const group = groups.find(item => item.routes.includes(paths[page])) ?? groups[0];
   const link = (item: typeof group, i: number) => {
     const Icon = [LayoutDashboard, Wallet, Layers, FlaskConical, Activity, ShieldCheck, Server][i];
@@ -1527,9 +1532,9 @@ function App() {
     data["/mission"]?.gap;
   return (
     <>
-      <aside>
+      <aside className={wide?"wide":""}>
         <a className="brand" href="#overview" aria-label="Quant · Startseite">
-          <img src="/q.svg" width="32" height="32" alt="" />
+          <img src="/q.svg" width="32" height="32" alt="" /><span>Quant</span>
         </a>
         <nav>
           {groups.map(link)}
@@ -1540,8 +1545,9 @@ function App() {
           </Button>
         </form>
       </aside>
-      <main>
+      <main data-route={paths[page]}>
         <header>
+          <button type="button" className="rail-toggle" aria-label="Navigation erweitern" aria-pressed={wide} onClick={()=>expand(!wide)}><PanelLeft size={17}/></button>
           <div className="qp-crumb"><a href="#overview" aria-label="Quant · Startseite"><img src="/q.svg" width="27" height="27" alt="" /></a><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
@@ -1553,7 +1559,7 @@ function App() {
           </div>
           <div className="qp-quick">
             <button title="Suche (Strg+K)" aria-label="Suche" onClick={() => openSearch(true)}><Search size={16}/></button>
-            <a href="#comparison" aria-label="Vergleich"><ShieldCheck size={16}/><span>Vergleich</span></a>
+            <a href="#comparison" className={results.warning?"warn":""} title={results.warning?"Serverprüfung prüfen":"Prüfbericht und Vergleich"} aria-label="Vergleich"><ShieldCheck size={16}/><span>{results.warning?"Prüfung offen":"Vergleich"}</span></a>
             <a href="#profiles" aria-label="Profil bearbeiten"><Plus size={16}/><span>Strategieprofil</span></a>
           </div>
         </header>
@@ -1576,9 +1582,9 @@ function App() {
             </a>
           ))}
         </div>
-        {paths[page] === "overview" ? <Overview drafts={drafts}/>
+        {paths[page] === "overview" ? <Overview drafts={drafts} results={results}/>
           : path === "profiles" ? <Profiles drafts={drafts} save={setDrafts}/>
-          : path === "comparison" ? <SharedResults/>
+          : path === "comparison" ? <><ReportStatus results={results} expanded/><SharedResults/></>
           : <Dashboard key={page + path + (tab || "")} page={path === "lab" ? 0 : page} tab={tab} data={data}/>}
 
       </main>
@@ -1594,6 +1600,7 @@ function App() {
           <nav>
             {groups.map(link)}
           </nav>
+          <form action="/logout" method="post"><Button variant="ghost"><LogOut size={17}/>Abmelden</Button></form>
         </Modal>
       )}
     </>

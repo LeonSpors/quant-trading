@@ -24,6 +24,7 @@ import {
 } from "./engine";
 import mainProfile from "./eur-200.json";
 import comparisonProfile from "./eur-180.json";
+import { ReportStatus, type Results } from "./results";
 import "./workspace.css";
 
 const format = (n: number) =>
@@ -49,7 +50,13 @@ async function load(id: Run, signal: AbortSignal) {
   return snapshot(id, await res.json());
 }
 
-export function Overview({ drafts }: { drafts: Revision[] }) {
+export function Overview({
+  drafts,
+  results: status,
+}: {
+  drafts: Revision[];
+  results: Results;
+}) {
   const [unavailable, setUnavailable] = useState<Run[]>([]);
   const [results, setResults] = useState<Partial<Record<Run, ArchiveData>>>({});
   const [selected, select] = useState<Run>("p23");
@@ -59,9 +66,12 @@ export function Overview({ drafts }: { drafts: Revision[] }) {
   useEffect(() => {
     const controller = new AbortController();
     busy(true);
+    const timeout = setTimeout(() => controller.abort(), 30000);
     Promise.allSettled(runs.map((id) => load(id, controller.signal))).then(
       (all) => {
-        if (controller.signal.aborted) return;
+        clearTimeout(timeout);
+        if (controller.signal.aborted && controller.signal.reason === "unmount")
+          return;
         const next: Partial<Record<Run, ArchiveData>> = {};
         const failures: Run[] = [];
         all.forEach((result, i) => {
@@ -73,12 +83,16 @@ export function Overview({ drafts }: { drafts: Revision[] }) {
         busy(false);
       },
     );
-    return () => controller.abort();
-  }, [request]);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort("unmount");
+    };
+  }, [request, status.batch?.paperHash]);
   const active = results[selected] ?? results.p23 ?? results.p22 ?? results.p21;
   const draft = drafts.at(-1);
   return (
     <>
+      <ReportStatus results={status} />
       <div className="qp-tools">
         <div className="qp-toggle" aria-label="Archivlauf">
           {runs
@@ -104,7 +118,10 @@ export function Overview({ drafts }: { drafts: Revision[] }) {
         </div>
         <button
           className="qp-refresh"
-          onClick={() => retry(request + 1)}
+          onClick={() => {
+            status.refresh();
+            retry(request + 1);
+          }}
           disabled={loading}
         >
           <RefreshCw size={14} /> {loading ? "Lade Archiv …" : "Aktualisieren"}
@@ -320,7 +337,7 @@ function Archive({
             <p>Ziel ≥ 6,18 %</p>
           </section>
           <section>
-            <h2>Minuten-DD</h2>
+            <h2>{data.id === "p23" ? "Minuten-DD" : "Beobachteter DD"}</h2>
             <div
               className="qp-ring"
               style={{
@@ -371,7 +388,7 @@ function Archive({
           <span>Netto</span>
           <span>Monat geom.</span>
           <span>Tagesend-DD</span>
-          <span>Minuten-DD</span>
+          <span>{data.id === "p23" ? "Minuten-DD" : "Beobachteter DD"}</span>
         </div>
         {data.rows.map((x) => (
           <button
@@ -384,7 +401,10 @@ function Archive({
             <span data-label="Netto">{percent(x.net)}</span>
             <span data-label="Monat geom.">{percent(x.monthly)}</span>
             <span data-label="Tagesend-DD">{percent(x.closeDD)}</span>
-            <span data-label="Minuten-DD" className={x.dd >= 0.2 ? "down" : ""}>
+            <span
+              data-label={data.id === "p23" ? "Minuten-DD" : "Beobachteter DD"}
+              className={x.dd >= 0.2 ? "down" : ""}
+            >
               {percent(x.dd)}
             </span>
           </button>

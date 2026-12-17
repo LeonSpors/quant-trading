@@ -17,6 +17,11 @@ from threading import Lock, Thread
 from flask import Flask, Response, redirect, request, send_from_directory
 from flask_sock import Sock
 
+if __package__:
+    from .reports import read_json, unpack, validated
+else:
+    from reports import read_json, unpack, validated
+
 DIST = Path(__file__).parent / "ui" / "dist"
 PAGES = {
     "/p21",
@@ -441,26 +446,33 @@ def create_app(verifier=None, host=None):
             conn.close()
 
     @app.get("/p23/data")
+    @app.get("/p24/results")
     def archive_report():
         folder = os.environ.get("P23_REPORT_DIR")
         if not folder:
             return "", 404
         try:
-            path = Path(folder) / "dashboard.json"
-            if path.is_symlink() or not path.is_file():
-                return "", 503
-            with path.open("rb") as stream:
-                raw = stream.read(131073)
-            if len(raw) > 131072:
-                return "", 503
-            envelope = json.loads(raw)
-            payload = envelope["payload"]
-            if (
-                set(envelope) != {"payload", "sha256"}
-                or hashlib.sha256(payload.encode()).hexdigest() != envelope["sha256"]
-                or not valid_archive(json.loads(payload))
-            ):
-                return "", 503
+            root = Path(folder)
+            current = root / "current.json"
+            if current.exists():
+                batch = unpack(read_json(current))
+                report = validated(batch)
+                envelope = batch["dashboard"]
+                if not valid_archive(unpack(envelope)):
+                    return "", 503
+                if request.path == "/p24/results":
+                    age = time.time() * 1000 - report["checked"]
+                    return dict(
+                        report,
+                        failed=(root / "failed").exists(),
+                        stale=not 0 <= age < 45 * 60 * 1000,
+                    )
+            elif request.path == "/p24/results":
+                return "", 503 if (root / "failed").exists() else 404
+            else:
+                envelope = read_json(root / "dashboard.json")
+                if not valid_archive(unpack(envelope)):
+                    return "", 503
         except (
             OSError,
             ValueError,
@@ -468,9 +480,10 @@ def create_app(verifier=None, host=None):
             KeyError,
             AttributeError,
             RecursionError,
+            OverflowError,
         ):
             return "", 503
-        return Response(raw, mimetype="application/json")
+        return envelope
 
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")

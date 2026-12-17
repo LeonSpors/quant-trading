@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh verified paper results every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=15min
+AccuracySec=30s
+Unit=quant-results.service
+
+[Install]
+WantedBy=timers.target

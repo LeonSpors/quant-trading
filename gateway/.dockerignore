@@ -1,5 +1,6 @@
 *
 !app.py
+!reports.py
 !login.html
 !ui/
 ui/node_modules
