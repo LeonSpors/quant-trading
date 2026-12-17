@@ -106,6 +106,11 @@ def process(a, b, envelope):
                 account(a[period], left)["series"], account(b[period], right)["series"]
             )
     n = paper["days"]
+    if "sourceHash" in paper["paper"]:
+        actual = hashlib.sha256(
+            json.dumps(sources[:n], separators=(",", ":")).encode()
+        ).hexdigest()
+        check(actual == paper["paper"]["sourceHash"], "paper sources")
     check(paper["fills"] == sum(s[-1] for s in sources[:n]), "fill count")
     for rule, r in paper["accounts"].items():
         match(r["series"], account(b["archive"], rule)["series"][: n + 1])
