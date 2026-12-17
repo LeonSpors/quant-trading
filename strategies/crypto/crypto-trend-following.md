@@ -90,6 +90,6 @@ Liu, Y. & Tsyvinski, A. (2021). *Risks and Returns of Cryptocurrency.* Review of
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/crypto/crypto-trend-following.md) · [日本語](../../ja/strategies/crypto/crypto-trend-following.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/crypto/crypto-trend-following.md)</sub>
 
 </div>

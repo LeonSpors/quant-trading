@@ -73,6 +73,6 @@ Koijen, R. S. J., Moskowitz, T. J., Pedersen, L. H. & Vrugt, E. B. (2018). *Carr
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/commodities/commodity-term-structure.md) · [日本語](../../ja/strategies/commodities/commodity-term-structure.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/commodities/commodity-term-structure.md)</sub>
 
 </div>

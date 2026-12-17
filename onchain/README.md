@@ -49,6 +49,6 @@ Crypto markets run 24/7, publish their order books and transactions openly, and 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../zh-CN/onchain/README.md) · [日本語](../ja/onchain/README.md)</sub>
+<sub>🌐 English · [日本語](../ja/onchain/README.md)</sub>
 
 </div>

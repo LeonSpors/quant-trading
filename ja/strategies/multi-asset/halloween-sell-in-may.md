@@ -1,4 +1,4 @@
-<sub>🌐 [English](../../../strategies/multi-asset/halloween-sell-in-may.md) · [简体中文](../../../zh-CN/strategies/multi-asset/halloween-sell-in-may.md) · **日本語**</sub>
+<sub>🌐 [English](../../../strategies/multi-asset/halloween-sell-in-may.md) · **日本語**</sub>
 
 > [!NOTE]
 > このページは英語の原文を翻訳したものです。内容に相違がある場合は[英語版](../../../strategies/multi-asset/halloween-sell-in-may.md)が優先されます。
@@ -76,7 +76,7 @@ Bouman, S. & Jacobsen, B. (2002). *The Halloween Indicator, 'Sell in May and Go 
 
 [![Follow @MAXdeg0](https://img.shields.io/badge/Follow-@MAXdeg0-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/intent/follow?screen_name=MAXdeg0) [![Star](https://img.shields.io/github/stars/maxdeg0/awesome-astra-trading?style=flat-square&label=Star&logo=github)](https://github.com/maxdeg0/awesome-astra-trading)
 
-<sub>🌐 [English](../../../strategies/multi-asset/halloween-sell-in-may.md) · [简体中文](../../../zh-CN/strategies/multi-asset/halloween-sell-in-may.md) · **日本語**</sub>
+<sub>🌐 [English](../../../strategies/multi-asset/halloween-sell-in-may.md) · **日本語**</sub>
 
 <sub>制作 <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · 数学は <a href="https://hft.md">hft.md</a> · 学習目的のみ、投資助言ではありません</sub>
 

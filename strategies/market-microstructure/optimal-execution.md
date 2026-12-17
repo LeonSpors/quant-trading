@@ -76,6 +76,6 @@ Almgren, R. & Chriss, N. (2001). *Optimal Execution of Portfolio Transactions.* 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/market-microstructure/optimal-execution.md) · [日本語](../../ja/strategies/market-microstructure/optimal-execution.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/market-microstructure/optimal-execution.md)</sub>
 
 </div>

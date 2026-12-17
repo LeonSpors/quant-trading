@@ -74,6 +74,6 @@ Sloan, R. G. (1996). *Do Stock Prices Fully Reflect Information in Accruals and 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/equities/accrual-anomaly.md) · [日本語](../../ja/strategies/equities/accrual-anomaly.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/equities/accrual-anomaly.md)</sub>
 
 </div>

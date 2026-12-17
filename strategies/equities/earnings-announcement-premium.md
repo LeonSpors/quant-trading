@@ -77,6 +77,6 @@ Barber, B. M., De George, E. T., Lehavy, R. & Trueman, B. (2013). *The Earnings 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/equities/earnings-announcement-premium.md) · [日本語](../../ja/strategies/equities/earnings-announcement-premium.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/equities/earnings-announcement-premium.md)</sub>
 
 </div>

@@ -79,6 +79,6 @@ Fama, E. F. & French, K. R. (1992). *The Cross-Section of Expected Stock Returns
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/equities/value-book-to-market.md) · [日本語](../../ja/strategies/equities/value-book-to-market.md)</sub>
+<sub>🌐 English · [日本語](../../ja/strategies/equities/value-book-to-market.md)</sub>
 
 </div>
