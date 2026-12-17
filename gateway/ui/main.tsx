@@ -17,7 +17,6 @@ import {
 } from "@tanstack/react-table";
 import {
   LayoutDashboard,
-  ChartNoAxesColumnIncreasing,
   Plus,
   Wallet,
   Layers,
@@ -320,9 +319,9 @@ function Chart({
           })
         : chart.addSeries(AreaSeries, {
             ...opts,
-            lineColor: "#9298ff",
-            topColor: "#737aff55",
-            bottomColor: "#737aff00",
+            lineColor: "#ccf657",
+            topColor: "#ccf65738",
+            bottomColor: "#ccf65700",
             lineWidth: 2,
           });
     });
@@ -1530,7 +1529,7 @@ function App() {
     <>
       <aside>
         <a className="brand" href="#overview" aria-label="Quant · Startseite">
-          <ChartNoAxesColumnIncreasing strokeWidth={3} size={24}/>
+          <img src="/q.svg" width="32" height="32" alt="" />
         </a>
         <nav>
           {groups.map(link)}
@@ -1543,7 +1542,7 @@ function App() {
       </aside>
       <main>
         <header>
-          <div className="qp-crumb"><b>Quant</b><span>/</span>{group.title}</div>
+          <div className="qp-crumb"><a href="#overview" aria-label="Quant · Startseite"><img src="/q.svg" width="27" height="27" alt="" /></a><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
             {localView ? <strong>{path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
@@ -5644,7 +5643,7 @@ function EntryComparison({ data, p, a, period }) {
               x.series.map((v, j) => [start + j * 86400000, v]),
               (v) => v[1],
             ),
-            color: i ? "#e5ad68" : "#a5abff",
+            color: i ? "#e5ad68" : "#ccf657",
           }))}
         />
         <Facts

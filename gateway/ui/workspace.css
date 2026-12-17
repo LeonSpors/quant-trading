@@ -31,8 +31,7 @@
   aside nav a span {
     display: none;
   }
-  aside nav a[aria-current],
-  .brand {
+  aside nav a[aria-current] {
     background: var(--accent);
     color: #131608;
     box-shadow: 0 0 24px #c5f74726;
@@ -40,8 +39,8 @@
   .brand {
     display: grid;
     place-items: center;
-    width: 35px;
-    min-height: 35px;
+    width: 32px;
+    min-height: 32px;
     padding: 0;
     margin-bottom: 22px;
     border-radius: 11px;
@@ -65,6 +64,10 @@ header {
   align-items: center;
   gap: 9px;
   font-size: 13px;
+}
+.qp-crumb a { display: none; }
+@media (max-width: 920px) {
+  .qp-crumb a { display: flex; }
 }
 .qp-crumb b {
   color: #989aa1;
