@@ -1,5 +1,6 @@
 """Private, single-user HTTP entry point."""
 
+import base64
 import gzip
 import hashlib
 import hmac
@@ -71,7 +72,20 @@ ROUTES = {
     "/single": ("simulator", 8765, "/"),
     "/single/state": ("simulator", 8765, "/state"),
 }
-LOGIN = Path(__file__).with_name("login.html").read_text(encoding="utf-8-sig")
+# Embed the same mark before authentication without opening a public asset route.
+MARK = Path(__file__).parent / "ui" / "public" / "q.svg"
+if not MARK.is_file():
+    MARK = DIST / "q.svg"
+LOGIN = (
+    Path(__file__)
+    .with_name("login.html")
+    .read_text(encoding="utf-8-sig")
+    .replace(
+        "{{mark}}",
+        "data:image/svg+xml;base64,"
+        + base64.b64encode(MARK.read_bytes()).decode("ascii"),
+    )
+)
 
 
 def password_hash(password, salt):
@@ -467,6 +481,7 @@ def create_app(verifier=None, host=None):
         if path in {
             "app.webmanifest",
             "sw.js",
+            "q.svg",
             "icon192.png",
             "icon512.png",
         }:

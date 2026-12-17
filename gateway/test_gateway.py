@@ -120,6 +120,20 @@ class GatewayTests(unittest.TestCase):
         with patch.dict("os.environ", {"P23_REPORT_DIR": ""}):
             self.assertEqual(status(), 404)
 
+    def test_login_mark(self):
+        for result in (
+            self.client.get("/login", base_url=ORIGIN),
+            self.post(password="invalid"),
+        ):
+            self.assertEqual(result.data.count(b"data:image/svg+xml;base64,"), 2)
+            self.assertNotIn(b"{{", result.data)
+            self.assertIn(b'autocomplete="current-password"', result.data)
+            self.assertIn(
+                "img-src 'self' data:", result.headers["Content-Security-Policy"]
+            )
+        self.assertEqual(result.status_code, 401)
+        self.assertIn(b"Anmeldung fehlgeschlagen", result.data)
+
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
             for path in [
@@ -128,6 +142,7 @@ class GatewayTests(unittest.TestCase):
                 "/assets/app.js",
                 "/stream",
                 "/app.webmanifest",
+                "/q.svg",
                 "/sw.js",
                 "/icon192.png",
                 "/icon512.png",
