@@ -48,6 +48,4 @@ More in [data sources](../tools/data-sources.md#crypto--on-chain).
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../ja/onchain/onchain-data.md)</sub>
-
 </div>

@@ -72,6 +72,4 @@ Fernandez-Perez, A., Frijns, B., Fuertes, A.-M. & Miffre, J. (2018). *The Skewne
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/commodities/commodity-skewness.md)</sub>
-
 </div>

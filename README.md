@@ -2,7 +2,7 @@
 
 Research, replay and compare systematic trading strategies on historical market data. The platform combines wallet selection, paper execution, risk analysis and a private dashboard. The research tools do not place live orders.
 
-[Paper engine](p23/README.md) · [Architecture](P23-ARCHITEKTUR.md) · [Private dashboard](gateway/README.md) · [Learning map](learning-map/README.md) · [日本語の教材](README.ja.md)
+[Paper engine](p23/README.md) · [Architecture](P23-ARCHITECTURE.md) · [Private dashboard](gateway/README.md) · [Learning map](learning-map/README.md)
 
 ## Choose a starting point
 
@@ -53,10 +53,10 @@ npm ci
 npm run build
 ```
 
-This builds the static interface locally. See the [gateway guide](gateway/README.md) for private access and the [architecture notes](P23-ARCHITEKTUR.md) for service boundaries. The full integration check in [check_p23.py](check_p23.py) also requires Docker Compose and the gateway's Python dependencies.
+This builds the static interface locally. See the [gateway guide](gateway/README.md) for private access and the [architecture notes](P23-ARCHITECTURE.md) for service boundaries. The full integration check in [check_p23.py](check_p23.py) also requires Docker Compose and the gateway's Python dependencies.
 
 ## Study material and licensing
 
-The [strategy catalogue](strategies/README.md), [foundations](foundations/README.md), [example backtests](code/README.md) and [glossary](glossary.md) are companion learning resources. The [Japanese edition](README.ja.md) covers the learning material.
+The [strategy catalogue](strategies/README.md), [foundations](foundations/README.md), [example backtests](code/README.md) and [glossary](glossary.md) are companion learning resources.
 
 Adapted from educational material by [RitOnchain](https://x.com/RitOnchain) and [MAXdeg0](https://x.com/MAXdeg0). This project adds the paper trading platform, archive studies and private dashboard, and reorganizes the documentation. See [LICENSE](LICENSE) for the MIT and CC BY 4.0 terms and [DISCLAIMER.md](DISCLAIMER.md) for limitations.

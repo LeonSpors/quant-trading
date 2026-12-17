@@ -74,6 +74,4 @@ Erb, C. B. & Harvey, C. R. (2006). *The Strategic and Tactical Value of Commodit
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/commodities/commodity-momentum.md)</sub>
-
 </div>

@@ -79,6 +79,4 @@ Avellaneda, M. & Stoikov, S. (2008). *High-Frequency Trading in a Limit Order Bo
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/market-microstructure/market-making.md)</sub>
-
 </div>

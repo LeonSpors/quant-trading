@@ -75,6 +75,4 @@ Cont, R., Kukanov, A. & Stoikov, S. (2014). *The Price Impact of Order Book Even
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/market-microstructure/order-book-imbalance.md)</sub>
-
 </div>

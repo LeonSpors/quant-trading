@@ -73,6 +73,4 @@ Menkhoff, L., Sarno, L., Schmeling, M. & Schrimpf, A. (2017). *Currency Value.* 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/currencies/currency-value.md)</sub>
-
 </div>

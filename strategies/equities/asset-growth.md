@@ -73,6 +73,4 @@ Cooper, M. J., Gulen, H. & Schill, M. J. (2008). *Asset Growth and the Cross-Sec
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/equities/asset-growth.md)</sub>
-
 </div>

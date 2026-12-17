@@ -90,6 +90,4 @@ Moreira, A. & Muir, T. (2017). *Volatility-Managed Portfolios.* Journal of Finan
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/multi-asset/volatility-targeting.md)</sub>
-
 </div>

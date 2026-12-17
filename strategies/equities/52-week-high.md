@@ -74,6 +74,4 @@ George, T. J. & Hwang, C.-Y. (2004). *The 52-Week High and Momentum Investing.* 
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../../ja/strategies/equities/52-week-high.md)</sub>
-
 </div>

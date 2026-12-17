@@ -184,6 +184,4 @@ Crypto native? → **[On-chain quant](../onchain/README.md)**: funding, basis, A
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../ja/learning-map/README.md)</sub>
-
 </div>

@@ -54,6 +54,4 @@ How to use GPT-6.3 Astra (chat) and GPT-6.3 Astra in Codex (agentic coding) as y
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [日本語](../ja/astra/README.md)</sub>
-
 </div>

@@ -7,7 +7,7 @@ Thanks for helping make this the best free place to learn trading with GPT-6.3 A
 - **Fix a mistake.** Wrong formula, broken link, outdated tool? Open a PR or an issue.
 - **Add a strategy page.** Must cite a real, published source (paper, book or well-known practitioner write-up).
 - **Add a runnable example** in `code/strategies/` using `qtlib.py` (must run with `--synthetic`).
-- **Suggest a resource** (library, dataset, course) with the [issue template](.github/ISSUE_TEMPLATE/suggest-a-resource.md).
+- **Suggest a resource** (library, dataset, course) by opening an issue with a link and a short explanation of its value.
 - **Improve a prompt.** Better Ask GPT-6.3 Astra prompts are very welcome.
 
 ## Rules for content
@@ -41,7 +41,5 @@ Contributors are thanked in release notes and on 𝕏 by [@MAXdeg0](https://x.co
 [![Follow @MAXdeg0](https://img.shields.io/badge/Follow-@MAXdeg0-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/intent/follow?screen_name=MAXdeg0) [![Star](https://img.shields.io/github/stars/maxdeg0/awesome-astra-trading?style=flat-square&label=Star&logo=github)](https://github.com/maxdeg0/awesome-astra-trading)
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
-
-<sub>🌐 English · [日本語](ja/CONTRIBUTING.md)</sub>
 
 </div>
