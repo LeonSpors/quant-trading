@@ -186,6 +186,114 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(row["minuteDD"] is None, d["gapRuns"] > 0)
             self.assertEqual(row["operations"], 0)
 
+    def test_180_days(self):
+        with connect(self.root, True) as db:
+            if len(inventory(db)) < 180:
+                self.skipTest("180 archive days required")
+        book = PaperBook()
+        result = replay(self.root, 180, paper=book)
+        fields = ("day", "sha", "funding", "cohort", "wallets", "fills")
+        self.assertEqual(sum(r["fills"] for r in result["sources"]), 319675708)
+        self.assertEqual(
+            digest([[r[k] for k in fields] for r in result["sources"]]),
+            "9dab6dd60c4b23677aed24fb7fd011022ccb9be8cd64d77ecc9f82583ac906fa",
+        )
+        for rule, account in result["segments"][0]["accounts"].items():
+            expected = (
+                "b4eec127aacda1e92d2f173a397ae59286f8f9041d997c544a7e59b272722f38"
+                if rule == BASE
+                else "35caf042bbd644ee941ac98d9fa86d4b2c2fc95c9d9a2dd2db45372c7265fa56"
+            )
+            self.assertEqual(
+                digest([round(float(v), 4) for v in account["series"]]), expected
+            )
+        rows = book.report(result)["rows"]
+        self.assertEqual(len(rows), 6)
+        for previous, row in zip(paper(self.root, 120)["rows"], rows, strict=True):
+            self.assertEqual(
+                (row["eur"], row["rule"]), (previous["eur"], previous["rule"])
+            )
+            self.assertEqual(previous["equity"], row["after120"]["initialUSD"])
+            for k in (
+                "gross",
+                "fees",
+                "slip",
+                "funding",
+                "net",
+                "scaled",
+                "closed",
+                "exposedMinutes",
+            ):
+                self.assertAlmostEqual(previous[k] + row["after120"][k], row[k])
+            self.assertEqual(row["operations"], 0)
+            self.assertLessEqual(row["diagnostics"]["shortCount"], row["closed"])
+
+    def test_minute_safety(self):
+        from .stream import PaperStream, frames, MIN
+
+        with connect(self.root, True) as db:
+            item = read_day(db, 0)
+        first, second, third = list(frames(item))[:3]
+        now = (first["minute"] + 1) * MIN
+        for bad, clock in (
+            (first, now - 1),
+            (first, now + MIN),
+            (dict(first, funding={}), now),
+            (dict(first, rankCutoff=first["minute"]), now),
+            (dict(first, mode="live"), now),
+        ):
+            stream = PaperStream()
+            with self.assertRaises(ValueError):
+                stream.accept(bad, now_ms=clock)
+            self.assertTrue(stream.status()["stopped"])
+            with self.assertRaises(ValueError):
+                stream.accept(first, now_ms=now)
+        for packet in (first, third):
+            stream = PaperStream()
+            stream.accept(first, now_ms=now)
+            with self.assertRaisesRegex(ValueError, "consecutive"):
+                stream.accept(packet, now_ms=(packet["minute"] + 1) * MIN)
+            self.assertEqual(stream.minutes, 1)
+        stream = PaperStream()
+        stream.accept(first, now_ms=now)
+        stream.stop()
+        stream.accept(second, now_ms=now + MIN)
+        self.assertTrue(stream.status()["stopped"])
+
+    def test_exposure_interlock(self):
+        from .stream import PaperStream, frames, MIN
+
+        stream = PaperStream()
+        with connect(self.root, True) as db:
+            if len(inventory(db)) < 12:
+                self.skipTest("12 archive days required")
+            for index in range(12):
+                for frame in frames(read_day(db, index)):
+                    stream.receive(frame, now_ms=(frame["minute"] + 1) * MIN)
+                    if stream.stopped:
+                        self.assertTrue(
+                            any(a["gaps"] for a in stream.status()["accounts"])
+                        )
+                        self.assertTrue(
+                            any(a["open"] for a in stream.status()["accounts"])
+                        )
+                        return
+        self.fail("First missing BTC mark should latch the paper stop")
+
+    def test_paper_stop(self):
+        from .stream import PaperStream, frames, MIN
+
+        stream = PaperStream()
+        stream.stop()
+        with connect(self.root, True) as db:
+            for index in range(9):
+                for frame in frames(read_day(db, index)):
+                    stream.accept(frame, now_ms=(frame["minute"] + 1) * MIN)
+        self.assertGreater(stream.state["confirmed"], 0)
+        for a in stream.status()["accounts"]:
+            self.assertEqual((a["open"], a["closed"]), (0, 0))
+            self.assertAlmostEqual(a["equity"], a["eur"] * 1.1593)
+
     def test_validation(self):
         with connect(self.root, True) as db:
             day = read_day(db, 0)

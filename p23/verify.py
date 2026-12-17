@@ -61,7 +61,7 @@ def compare(state, ref, mapping, label):
         require(trades(state, name) == trades(ref, key), f"{label} {name} trades")
 
 
-def verify(root, days, *, paper=None):
+def verify(root, days, *, paper=None, stream=None):
     rows = manifest(root, False)
     first = second = None
     with (
@@ -147,6 +147,10 @@ def verify(root, days, *, paper=None):
                     )
             compare(state, first, {BASE: old.CONF, FLEX: old.ADAPTIVE}, label + " P21")
             compare(state, second, {k: k for k in RULES}, label + " P22")
+            if stream is not None:
+                from .stream import check_day
+
+                check_day(stream, item, paper, state, final)
             market.save_day(db, day, path)
 
         return replay(root, days, control, paper=paper)

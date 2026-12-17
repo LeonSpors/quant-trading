@@ -72,3 +72,37 @@ From day 61 onward a third view starts at the close of day 60. With 120 days thi
 Gap runs count consecutive minutes of missing or zero-volume prices during an open position. Observed drawdown uses available marks only. The brake scales new entries from the pre-entry drawdown, by half at 10% and by a quarter at 15%. Only filled entries count. Wallet-based reductions are tracked separately.
 
 The additional days belong to the historical archive and may already have informed strategy selection. Keep the independently funded 27-day extension and forward observations separate. The updated gateway also reads earlier compact reports. Deploy compatible readers before promoting a detailed report.
+
+## P26 paper stream and 180-day comparison
+
+The first 120 days are the previous research window. Days 121 through 180 use the actual opening equity, positions, risk state and wallet limits carried over from day 120. The additional days are historical observations and may have influenced earlier research. All six EUR profiles exclude server costs. Each row includes the net results and count of closed shorts. Long results are the remaining closed trades. The open mark is included only in total equity. A large share of positive P&L in two trades or one wallet indicates sensitivity to those trades. Removing their contributions arithmetically cannot reproduce a different execution path.
+
+Allow about 50 GB for the 180 raw days plus space for verification. Run sequentially in the same private input directory.
+
+```powershell
+python -B -m p23 fetch --root $env:P23_INPUTS --days 180
+python -B -m p23 ingest --root $env:P23_INPUTS --days 180
+python -B -m p23 dashboard --root $env:P23_INPUTS --days 180
+$env:P25_REPORT = Join-Path $env:P23_INPUTS 'reports/dashboard.json'
+python -B -m unittest p23.test_archive gateway.test_gateway
+node test_engine.mjs $env:P25_REPORT
+```
+
+The dashboard verifier also feeds one closed minute at a time into a separate in-memory book. Every UTC day must match the batch replay for the pending confirmations, signals, marks and full account state. The stream and batch share strategy and execution code. The comparison tests sequencing and state, while the independent P21 and P22 raw controls still check the reference accounts. The verified minute count is historical coverage, never a count of live observations.
+
+### Standalone paper runtime
+
+Build from the repository root. Supply only a trusted, private producer of closed UTC minutes on standard input. No producer is connected by deployment. Do not mount study volumes, broker credentials or forward reports.
+
+```sh
+docker build -f p23/Paper.Dockerfile -t quant-stream:paper .
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 0.5 --memory 384m --pids-limit 32 -v "$CONTROL:/control:ro" quant-stream:paper
+```
+
+Use a dedicated control directory. The process emits an initial paper status, then a summary per accepted minute. A missing feed never generates fills. There is no order transport, account connection or live-order mode.
+
+- Each line contains a JSON object with a consecutive integer UTC epoch minute in `minute`, observed `bars` by symbol (open, high, low, close, USD volume), hourly `funding` by symbol (empty outside the hour), and the ordered wallet `events` from the existing event schema. Omit unobserved bars. Never interpolate.
+- Start at UTC midnight. The first minute of each day additionally carries the frozen eligible wallet IDs in `people` and the preceding minute in `rankCutoff`. The producer must prove source completeness and prior-day ranking before submission. The consumer checks the cutoff and structure. It cannot authenticate the producer from the packet alone.
+- The process accepts each minute for 60 seconds after its close. Confirmations use the five completed minutes after a signal. A simulated entry can use the next minute's observed open only after that minute is available. This is delayed paper accounting and cannot establish actual fillability.
+- A manual `STOP` file, a missing or zero-volume mark on an exposed market, or 20% observed drawdown in any account locks new entries in all six accounts. Existing positions continue normal paper exit and funding processing while valid data arrives. This operational interlock is separate from the historical comparison and its 10% and 15% brake tiers.
+- Duplicates, missing packets, stale data and invalid inputs terminate the session. State is in memory. Do not restart into an existing session without reconstructing the trusted sequence and reconciling balances. Durable recovery, a validated real-time producer, and fresh currency conversion for a new forward start remain outstanding. Historical EUR balances retain the original fixed conversion.

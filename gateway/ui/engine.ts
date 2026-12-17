@@ -44,6 +44,8 @@ function checkPeriod(r: Omit<WindowStats, "initialUSD">, days: number) {
 }
 
 type Diagnostics = {
+  shortNet?: number;
+  shortCount?: number;
   winners: number;
   positive: number;
   topTwo: number;
@@ -58,6 +60,7 @@ type Diagnostics = {
 type Scenario = Partial<Costs> & {
   diagnostics?: Diagnostics;
   continuation?: WindowStats;
+  after120?: WindowStats;
   extension?: WindowStats;
   eur: number;
   rule: string;
@@ -68,7 +71,7 @@ type Scenario = Partial<Costs> & {
   scaled: number;
   exposedMinutes: number;
 };
-type Paper = { sourceHash?: string; version: string; usdPerEUR: number; rows: Scenario[] };
+type Paper = { stream?: { mode: "paper"; verifiedMinutes: number; version: string }; sourceHash?: string; version: string; usdPerEUR: number; rows: Scenario[] };
 
 export async function engineSnapshot(envelope: unknown) {
   const { payload, sha256 } = envelope as Record<string, string>;
@@ -117,6 +120,11 @@ export async function engineSnapshot(envelope: unknown) {
     const detailed = paper.rows.some((r: Scenario) => r.gross !== undefined);
     const enhanced = paper.sourceHash !== undefined;
     if (enhanced) check(hash(paper.sourceHash) && detailed);
+    const streamed = paper.stream !== undefined;
+    if (streamed) {
+      check(enhanced && paper.stream.mode === "paper" &&
+            paper.stream.verifiedMinutes === days * 1440 && hash(paper.stream.version));
+    }
     const seen = new Set<string>();
     for (const r of paper.rows) {
       check(
@@ -134,7 +142,12 @@ export async function engineSnapshot(envelope: unknown) {
       if (detailed) checkPeriod(r, days);
       check((r.extension !== undefined) === (detailed && days > 30));
       check((r.continuation !== undefined) === (enhanced && days > 60));
+      check((r.after120 !== undefined) === (streamed && days > 120));
       check((r.diagnostics !== undefined) === enhanced);
+      if (streamed) {
+        check(Number.isFinite(r.diagnostics.shortNet) &&
+              count(r.diagnostics.shortCount) && r.diagnostics.shortCount <= r.closed);
+      }
       if (enhanced) {
         const d: Diagnostics = r.diagnostics;
         check(
@@ -151,7 +164,7 @@ export async function engineSnapshot(envelope: unknown) {
           (!d.quartered || d.observedDD >= 0.15)
         );
       }
-      for (const [w, offset] of [[r.extension, 30], [r.continuation, 60]] as const) {
+      for (const [w, offset] of [[r.extension, 30], [r.continuation, 60], [r.after120, 120]] as const) {
         if (w === undefined) continue;
         checkPeriod(w, days - offset);
         check(

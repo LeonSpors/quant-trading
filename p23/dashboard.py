@@ -2,7 +2,9 @@
 
 import hashlib
 import json
-from .data import publish, require, SPLIT
+from .data import publish, require, sha, SPLIT
+from . import stream
+from pathlib import Path
 from .verify import verify
 from .paper import PaperBook
 from p21 import digest
@@ -50,12 +52,19 @@ def summary(result):
 def dashboard(root, days):
     require(1 <= days <= SPLIT, "Dashboard supports the 365-day archive only")
     book = PaperBook()
-    result = verify(root, days, paper=book)
+    runner = stream.PaperStream()
+    result = verify(root, days, paper=book, stream=runner)
+    require(runner.minutes == days * 1440, "Stream duration mismatch")
     report = summary(result)
     scenarios = book.report(result)
     require(scenarios["inputHash"] == report["inputHash"], "Input mismatch")
     fields = ("day", "sha", "funding", "cohort", "wallets", "fills")
     report["paper"] = dict(
+        stream=dict(
+            mode="paper",
+            verifiedMinutes=runner.minutes,
+            version=sha(Path(stream.__file__)),
+        ),
         sourceHash=digest([[s[k] for k in fields] for s in result["sources"]]),
         version=scenarios["version"],
         usdPerEUR=scenarios["usdPerEUR"],
@@ -72,6 +81,7 @@ def dashboard(root, days):
                     "funding",
                     "extension",
                     "continuation",
+                    "after120",
                     "diagnostics",
                     "dailyDD",
                     "closed",

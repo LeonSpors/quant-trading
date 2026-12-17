@@ -203,10 +203,13 @@ def review_loop():
             continue
 
 
-def valid_diagnostics(row):
+def valid_diagnostics(row, streamed):
     d = row["diagnostics"]
     counts = {"winners", "halved", "quartered", "gapRuns"}
     amounts = {"positive", "topTwo", "topWallet", "realized", "observedDD"}
+    if streamed:
+        counts.add("shortCount")
+        amounts.add("shortNet")
     if not isinstance(d, dict) or set(d) != counts | amounts:
         return False
     if any(type(d[k]) is not int or d[k] < 0 for k in counts):
@@ -216,6 +219,7 @@ def valid_diagnostics(row):
     brake = row["rule"] == "DD-Bremse"
     return (
         d["winners"] <= row["closed"]
+        and (not streamed or d["shortCount"] <= row["closed"])
         and (d["winners"] > 0) == (d["positive"] > 0)
         and 0 <= d["topTwo"] <= d["positive"] + 1e-8
         and 0 <= d["topWallet"] <= d["positive"] + 1e-8
@@ -231,7 +235,7 @@ def valid_diagnostics(row):
     )
 
 
-def valid_scenario(row, days, detailed):
+def valid_scenario(row, days, detailed, streamed):
     if type(days) is not int or type(row["eur"]) is not int:
         return False
 
@@ -260,9 +264,9 @@ def valid_scenario(row, days, detailed):
         return False
     if not valid(row, days) or row["scaled"] > row["closed"] + row["open"]:
         return False
-    if "diagnostics" in row and not valid_diagnostics(row):
+    if "diagnostics" in row and not valid_diagnostics(row, streamed):
         return False
-    for field, offset in (("extension", 30), ("continuation", 60)):
+    for field, offset in (("extension", 30), ("continuation", 60), ("after120", 120)):
         if field not in row:
             continue
         ext = row[field]
@@ -326,7 +330,7 @@ def valid_archive(report):
     if "paper" in report:
         paper = report["paper"]
         if (
-            set(paper) - {"sourceHash"} != {"version", "usdPerEUR", "rows"}
+            set(paper) - {"sourceHash", "stream"} != {"version", "usdPerEUR", "rows"}
             or ("sourceHash" in paper and not re.fullmatch("[0-9a-f]{64}", paper["sourceHash"]))
             or not re.fullmatch("[0-9a-f]{64}", paper["version"])
             or paper["usdPerEUR"] != 1.1593
@@ -340,6 +344,21 @@ def valid_archive(report):
         numeric = {"net", "dailyDD", "closed", "open", "scaled", "exposedMinutes"}
         detailed = any("gross" in row for row in paper["rows"])
         fields_expected = numeric | {"eur", "rule"}
+        if "stream" in paper:
+            stream = paper["stream"]
+            if (
+                "sourceHash" not in paper
+                or not isinstance(stream, dict)
+                or set(stream) != {"mode", "verifiedMinutes", "version"}
+                or stream["mode"] != "paper"
+                or type(report["days"]) is not int
+                or type(stream["verifiedMinutes"]) is not int
+                or stream["verifiedMinutes"] != report["days"] * 1440
+                or not re.fullmatch("[0-9a-f]{64}", stream["version"])
+            ):
+                return False
+            if report["days"] > 120:
+                fields_expected.add("after120")
         if "sourceHash" in paper:
             if not detailed:
                 return False
@@ -353,7 +372,7 @@ def valid_archive(report):
         for row in paper["rows"]:
             if set(row) != fields_expected or (row["eur"], row["rule"]) not in expected:
                 return False
-            if not valid_scenario(row, report["days"], detailed):
+            if not valid_scenario(row, report["days"], detailed, "stream" in paper):
                 return False
             expected.remove((row["eur"], row["rule"]))
         if expected:

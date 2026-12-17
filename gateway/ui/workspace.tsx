@@ -40,7 +40,9 @@ const stamp = (ms: number) =>
 
 const runs = [...studies, "p23"] as const;
 const runName = (id: string, data?: ArchiveData) =>
-  data?.id === "p23" && data.paper?.sourceHash ? "P25" : id.toUpperCase();
+  data?.id === "p23" && data.paper?.sourceHash
+    ? data.paper.stream ? "P26" : "P25"
+    : id.toUpperCase();
 type Run = (typeof runs)[number];
 
 async function load(id: Run, signal: AbortSignal) {
@@ -213,17 +215,19 @@ function EngineLedger({ data, rule }: { data: EngineSnapshot; rule: Rule }) {
 }
 
 function ScenarioTable({ data }: { data: EngineSnapshot }) {
-  const [period, selectPeriod] = useState<0 | 30 | 60>(0);
+  const [period, selectPeriod] = useState<0 | 30 | 60 | 120>(0);
   const p = data.paper;
   if (!p) return null;
   const extended = p.rows.every((r) => r.extension !== undefined);
   const continued = p.rows.every((r) => r.continuation !== undefined);
-  const offset = period === 60 && continued ? 60 : period === 30 && extended ? 30 : 0;
+  const latest = p.rows.every((r) => r.after120 !== undefined);
+  const offset = period === 120 && latest ? 120 :
+    period === 60 && continued ? 60 : period === 30 && extended ? 30 : 0;
   const length = data.archiveDays - offset;
   const rows = p.rows.map((r) => ({
     ...r,
     initialUSD: r.eur * p.usdPerEUR,
-    ...(offset === 60 ? r.continuation : offset === 30 ? r.extension : undefined),
+    ...(offset === 120 ? r.after120 : offset === 60 ? r.continuation : offset === 30 ? r.extension : undefined),
   }));
   return (
     <section className="qp-book">
@@ -233,6 +237,12 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
           {day(data.start + offset * 86400000)} bis {day(data.end)} UTC
         </small>
       </div>
+      {p.stream && (
+        <p className="report-note">
+          Paper-Modus · {p.stream.verifiedMinutes.toLocaleString("de-DE")} Archivminuten geprüft ·
+          alle sechs Konten abgeglichen · Live-Feed aus · keine Börsenorders
+        </p>
+      )}
       {extended && (
         <div className="qp-toggle" style={{ flexWrap: "wrap", maxWidth: "100%" }} aria-label="Paper-Zeitraum">
           <button aria-pressed={!offset} onClick={() => selectPeriod(0)}>
@@ -244,6 +254,11 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
           {continued && (
             <button aria-pressed={offset === 60} onClick={() => selectPeriod(60)}>
               Ab Tag 61 · {data.archiveDays - 60} Tage
+            </button>
+          )}
+          {latest && (
+            <button aria-pressed={offset === 120} onClick={() => selectPeriod(120)}>
+              Ab Tag 121 · {data.archiveDays - 120} Tage
             </button>
           )}
         </div>
@@ -308,6 +323,27 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
               </div>
             );
           })}
+          {p.stream && (
+            <>
+              <p>Geschlossene Trades nach Richtung · netto in USD. Offene Positionen zählen nur im Gesamtergebnis.</p>
+              <div className="qp-row qp-label">
+                <span>Profil</span><span>Long</span><span>Long USD</span>
+                <span>Short</span><span>Short USD</span>
+              </div>
+              {rows.map((r) => {
+                const d = r.diagnostics!;
+                return (
+                  <div key={r.eur + r.rule} className="qp-row">
+                    <span>{r.eur} € · {r.rule}</span>
+                    <span data-label="Long">{r.closed - d.shortCount!}</span>
+                    <span data-label="Long USD">{format(d.realized - d.shortNet!)}</span>
+                    <span data-label="Short">{d.shortCount}</span>
+                    <span data-label="Short USD">{format(d.shortNet!)}</span>
+                  </div>
+                );
+              })}
+            </>
+          )}
           <p>
             Nur die DD-Bremse reduziert bei 10 % Rückgang den nächsten Einstieg
             auf die Hälfte, ab 15 % auf ein Viertel.
