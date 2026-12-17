@@ -62,6 +62,4 @@ GPT-6.3 Astra reaches live data and brokers through **MCP servers**. This page i
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../zh-CN/astra/mcp-skills-agents.md) · [日本語](../ja/astra/mcp-skills-agents.md)</sub>
-
 </div>

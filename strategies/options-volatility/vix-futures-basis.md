@@ -75,6 +75,4 @@ Simon, D. P. & Campasano, J. (2014). *The VIX Futures Basis: Evidence and Tradin
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/options-volatility/vix-futures-basis.md) · [日本語](../../ja/strategies/options-volatility/vix-futures-basis.md)</sub>
-
 </div>

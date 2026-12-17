@@ -21,6 +21,4 @@ Paper-trade first. Start small. Never risk money you can't afford to lose.
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](zh-CN/DISCLAIMER.md) · [日本語](ja/DISCLAIMER.md)</sub>
-
 </div>
