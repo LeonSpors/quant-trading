@@ -43,7 +43,21 @@ function checkPeriod(r: Omit<WindowStats, "initialUSD">, days: number) {
   );
 }
 
+type Diagnostics = {
+  winners: number;
+  positive: number;
+  topTwo: number;
+  topWallet: number;
+  realized: number;
+  observedDD: number;
+  halved: number;
+  quartered: number;
+  gapRuns: number;
+};
+
 type Scenario = Partial<Costs> & {
+  diagnostics?: Diagnostics;
+  continuation?: WindowStats;
   extension?: WindowStats;
   eur: number;
   rule: string;
@@ -54,7 +68,7 @@ type Scenario = Partial<Costs> & {
   scaled: number;
   exposedMinutes: number;
 };
-type Paper = { version: string; usdPerEUR: number; rows: Scenario[] };
+type Paper = { sourceHash?: string; version: string; usdPerEUR: number; rows: Scenario[] };
 
 export async function engineSnapshot(envelope: unknown) {
   const { payload, sha256 } = envelope as Record<string, string>;
@@ -101,6 +115,8 @@ export async function engineSnapshot(envelope: unknown) {
         paper.rows.length === 6,
     );
     const detailed = paper.rows.some((r: Scenario) => r.gross !== undefined);
+    const enhanced = paper.sourceHash !== undefined;
+    if (enhanced) check(hash(paper.sourceHash) && detailed);
     const seen = new Set<string>();
     for (const r of paper.rows) {
       check(
@@ -117,9 +133,27 @@ export async function engineSnapshot(envelope: unknown) {
       check(r.scaled <= r.closed + r.open && r.exposedMinutes <= days * 1440);
       if (detailed) checkPeriod(r, days);
       check((r.extension !== undefined) === (detailed && days > 30));
-      if (r.extension !== undefined) {
-        const w = r.extension;
-        checkPeriod(w, days - 30);
+      check((r.continuation !== undefined) === (enhanced && days > 60));
+      check((r.diagnostics !== undefined) === enhanced);
+      if (enhanced) {
+        const d: Diagnostics = r.diagnostics;
+        check(
+          [d.winners, d.halved, d.quartered, d.gapRuns].every(count) &&
+          [d.positive, d.topTwo, d.topWallet, d.realized, d.observedDD].every(Number.isFinite) &&
+          d.winners <= r.closed && d.gapRuns <= r.exposedMinutes &&
+          Boolean(d.gapRuns) === Boolean(r.exposedMinutes) &&
+          (d.winners > 0) === (d.positive > 0) &&
+          d.topTwo >= 0 && d.topTwo <= d.positive + 1e-8 &&
+          d.topWallet >= 0 && d.topWallet <= d.positive + 1e-8 &&
+          d.observedDD >= r.dailyDD - 1e-8 && d.observedDD <= 1 &&
+          d.halved + d.quartered === (r.rule === "DD-Bremse" ? r.scaled : 0) &&
+          (!d.halved || d.observedDD >= 0.1) &&
+          (!d.quartered || d.observedDD >= 0.15)
+        );
+      }
+      for (const [w, offset] of [[r.extension, 30], [r.continuation, 60]] as const) {
+        if (w === undefined) continue;
+        checkPeriod(w, days - offset);
         check(
           Number.isFinite(w.initialUSD) && w.initialUSD > 0 &&
             w.closed <= r.closed && w.scaled <= r.scaled &&

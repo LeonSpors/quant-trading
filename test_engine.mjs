@@ -38,6 +38,19 @@ if (report.paper?.rows[0].gross !== undefined) {
       (r) => (r.extension.slip += 1),
     );
   }
+  if (report.paper.sourceHash) {
+    mutations.push(
+      (r) => (r.diagnostics.topTwo = r.diagnostics.positive + 1),
+      (r) => (r.diagnostics.halved += 1),
+      (r) => (r.diagnostics.gapRuns = r.exposedMinutes + 1),
+    );
+    if (report.archiveDays > 60) {
+      mutations.push(
+        (r) => delete r.continuation,
+        (r) => (r.continuation.initialUSD += 1),
+      );
+    }
+  }
   for (const change of mutations) {
     const data = JSON.parse(envelope.payload);
     change(data.paper.rows[0]);

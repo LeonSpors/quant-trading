@@ -203,6 +203,34 @@ def review_loop():
             continue
 
 
+def valid_diagnostics(row):
+    d = row["diagnostics"]
+    counts = {"winners", "halved", "quartered", "gapRuns"}
+    amounts = {"positive", "topTwo", "topWallet", "realized", "observedDD"}
+    if not isinstance(d, dict) or set(d) != counts | amounts:
+        return False
+    if any(type(d[k]) is not int or d[k] < 0 for k in counts):
+        return False
+    if any(type(d[k]) not in (int, float) or not math.isfinite(d[k]) for k in amounts):
+        return False
+    brake = row["rule"] == "DD-Bremse"
+    return (
+        d["winners"] <= row["closed"]
+        and (d["winners"] > 0) == (d["positive"] > 0)
+        and 0 <= d["topTwo"] <= d["positive"] + 1e-8
+        and 0 <= d["topWallet"] <= d["positive"] + 1e-8
+        and (d["winners"] > 2 or abs(d["topTwo"] - d["positive"]) < 1e-8)
+        and d["realized"] <= d["positive"] + 1e-8
+        and (row["open"] or abs(d["realized"] - row["net"]) < 1e-6)
+        and row["dailyDD"] - 1e-8 <= d["observedDD"] <= 1
+        and d["gapRuns"] <= row["exposedMinutes"]
+        and bool(d["gapRuns"]) == bool(row["exposedMinutes"])
+        and d["halved"] + d["quartered"] == (row["scaled"] if brake else 0)
+        and (not d["halved"] or d["observedDD"] >= 0.1)
+        and (not d["quartered"] or d["observedDD"] >= 0.15)
+    )
+
+
 def valid_scenario(row, days, detailed):
     if type(days) is not int or type(row["eur"]) is not int:
         return False
@@ -232,8 +260,12 @@ def valid_scenario(row, days, detailed):
         return False
     if not valid(row, days) or row["scaled"] > row["closed"] + row["open"]:
         return False
-    if detailed and days > 30:
-        ext = row["extension"]
+    if "diagnostics" in row and not valid_diagnostics(row):
+        return False
+    for field, offset in (("extension", 30), ("continuation", 60)):
+        if field not in row:
+            continue
+        ext = row[field]
         if set(ext) != {
             "initialUSD",
             "dailyDD",
@@ -247,18 +279,19 @@ def valid_scenario(row, days, detailed):
             "scaled",
         }:
             return False
-        if not valid(ext, days - 30) or any(
+        if not valid(ext, days - offset) or any(
             ext[k] > row[k]
             for k in ("closed", "scaled", "exposedMinutes", "fees", "slip")
         ):
             return False
         initial = ext["initialUSD"]
         end = row["eur"] * 1.1593 + row["net"]
-        return (
+        if not (
             type(initial) in (float, int)
             and initial > 0
             and abs(initial + ext["net"] - end) < 1e-6
-        )
+        ):
+            return False
     return True
 
 
@@ -293,7 +326,8 @@ def valid_archive(report):
     if "paper" in report:
         paper = report["paper"]
         if (
-            set(paper) != {"version", "usdPerEUR", "rows"}
+            set(paper) - {"sourceHash"} != {"version", "usdPerEUR", "rows"}
+            or ("sourceHash" in paper and not re.fullmatch("[0-9a-f]{64}", paper["sourceHash"]))
             or not re.fullmatch("[0-9a-f]{64}", paper["version"])
             or paper["usdPerEUR"] != 1.1593
         ):
@@ -306,6 +340,12 @@ def valid_archive(report):
         numeric = {"net", "dailyDD", "closed", "open", "scaled", "exposedMinutes"}
         detailed = any("gross" in row for row in paper["rows"])
         fields_expected = numeric | {"eur", "rule"}
+        if "sourceHash" in paper:
+            if not detailed:
+                return False
+            fields_expected.add("diagnostics")
+            if report["days"] > 60:
+                fields_expected.add("continuation")
         if detailed:
             fields_expected.update(("gross", "fees", "slip", "funding"))
             if report["days"] > 30:

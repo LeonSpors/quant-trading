@@ -6,5 +6,6 @@ Requires=docker.service
 [Service]
 Type=oneshot
 TimeoutStartSec=150
+Environment=REPORT_ROOT=/opt/quant-private/p24
 EnvironmentFile=/etc/quant-results.conf
-ExecStart=/usr/bin/docker run --rm --name quant-results-p24 --pull never --network quant-paper_default --user 10001:10001 --read-only --memory 384m --memory-swap 384m --cpus 0.5 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges -v ${RELEASE}:/job:ro -v /opt/quant-private/p24/inbox:/inbox:ro -v /opt/quant-private/p24/reports:/reports:rw --entrypoint python ${IMAGE} -IB /job/p24/collect.py
+ExecStart=/usr/bin/docker run --rm --name quant-results-p24 --pull never --network quant-paper_default --user 10001:10001 --read-only --memory 384m --memory-swap 384m --cpus 0.5 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges -v ${RELEASE}:/job:ro -v ${REPORT_ROOT}/inbox:/inbox:ro -v ${REPORT_ROOT}/reports:/reports:rw --entrypoint python ${IMAGE} -IB /job/p24/collect.py

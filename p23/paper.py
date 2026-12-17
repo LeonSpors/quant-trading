@@ -75,11 +75,41 @@ def tick(a, rule, m, ready, item, prior, trend, last):
         a["lev"] = lev
         a["last"][p["uid"]] = m
         a["scaled"] += int(scale < 1)
+        if rule == BRAKE:
+            a["halved"] += int(scale == 0.5)
+            a["quartered"] += int(scale == 0.25)
     if a["journal"]:
         trade = a["journal"].pop()
         a["closed"] += 1
+        a["realized"] += trade["net"]
+        if trade["net"] > 0:
+            a["wins"].append(trade["net"])
+            wallet = trade["uid"]
+            a["positive"][wallet] = a["positive"].get(wallet, 0) + trade["net"]
         for key in a["costs"]:
             a["costs"][key] += trade[key]
+
+
+def diagnostics(a, rule, stats):
+    """Report only aggregates. Profits are net of each closed trade's costs."""
+    wins = sorted(a["wins"], reverse=True)
+    require(
+        a["halved"] + a["quartered"] == (a["scaled"] if rule == BRAKE else 0),
+        "Inconsistent brake count",
+    )
+    net = a["costs"]["gross"] - sum(a["costs"][k] for k in ("fees", "slip", "funding"))
+    require(abs(a["realized"] - net) < 1e-6, "Closed ledger mismatch")
+    return dict(
+        winners=len(wins),
+        positive=sum(wins),
+        topTwo=sum(wins[:2]),
+        topWallet=max(a["positive"].values(), default=0),
+        realized=a["realized"],
+        observedDD=stats["observedDD"],
+        halved=a["halved"],
+        quartered=a["quartered"],
+        gapRuns=a["gapRuns"],
+    )
 
 
 class PaperBook:
@@ -87,11 +117,20 @@ class PaperBook:
 
     def __init__(self):
         self.accounts = {}
-        self.boundary = {}
+        self.boundary = {30: {}, 60: {}}
         for eur in CAPITALS:
             initial = float(eur * USD_PER_EUR)
             for rule, account in book(STRATEGIES)["accounts"].items():
                 account.update(cash=initial, peak=initial, series=[initial])
+                account.update(
+                    halved=0,
+                    quartered=0,
+                    wins=[],
+                    positive={},
+                    realized=0,
+                    gapRuns=0,
+                    lastGap=-2,
+                )
                 self.accounts[eur, rule] = account
 
     def begin(self, item):
@@ -101,7 +140,11 @@ class PaperBook:
 
     def advance(self, minute, ready, item, prior, trend, last):
         for (_, rule), a in self.accounts.items():
+            exposed = a["exposed"]
             tick(a, rule, minute, ready, item, prior, trend, last)
+            if a["exposed"] > exposed:
+                a["gapRuns"] += int(a["lastGap"] + 1 != minute)
+                a["lastGap"] = minute
 
     def close_day(self, day):
         for key, a in self.accounts.items():
@@ -109,8 +152,10 @@ class PaperBook:
             a["series"].append(max(0, value(a)))
             stats = balance(a)
             require(stats["operations"] == 0, "Unexpected server charge")
-            if day == 30:
-                self.boundary[key] = {k: v for k, v in stats.items() if k != "series"}
+            if day in self.boundary:
+                self.boundary[day][key] = {
+                    k: v for k, v in stats.items() if k != "series"
+                }
 
     def report(self, result):
         (segment,) = result["segments"]
@@ -121,9 +166,15 @@ class PaperBook:
             series = stats.pop("series")
             require(len(series) == days + 1, "Paper period mismatch")
             initial = series[0]
+            stats["diagnostics"] = diagnostics(a, rule, stats)
             if days > 30:
-                prior = self.boundary[eur, rule]
-                stats["extension"] = window(stats, prior, series[30:])
+                stats["extension"] = window(
+                    stats, self.boundary[30][eur, rule], series[30:]
+                )
+            if days > 60:
+                stats["continuation"] = window(
+                    stats, self.boundary[60][eur, rule], series[60:]
+                )
             rows.append(
                 dict(
                     eur=eur,

@@ -50,21 +50,25 @@ Run commands sequentially. Ingestion requires exclusive access. The dashboard co
 
 Give the [gateway](../gateway/README.md) read-only access to the report directory. Its authenticated route reads only the fixed file in `P23_REPORT_DIR`. The checksum detects corruption. Restrict write permissions to trusted producers. Reports exclude wallet aliases, individual orders, raw data and drafts. An unset directory hides the report. A corrupt file raises a warning. Refreshing rereads the file without starting a background job.
 
-## P25 shared replay and 60-day comparison
+## P25 shared replay and 120-day comparison
 
 The dashboard command now processes all three USD controls and six EUR scenarios on the same UTC minute batches. The two independent reference implementations still rebuild the controls from raw inputs. Keep the operating charge in the controls. All six EUR accounts have zero server cost.
 
-Use a separate private archive with enough space for about 17 GB of raw data plus the database and temporary verification files. Keep the existing worker volumes and production reports outside this path. A different input fingerprint requires a fresh ingest. The local data module uses LF to preserve its original source fingerprint.
+Use a separate private archive with enough space for about 34 GB of raw data plus the database and temporary verification files. Keep the existing worker volumes and production reports outside this path. A different input fingerprint requires a fresh ingest. The local data module uses LF to preserve its original source fingerprint.
 
 ```powershell
-python -B -m p23 fetch --root $env:P23_INPUTS --days 60
-python -B -m p23 ingest --root $env:P23_INPUTS --days 60
-python -B -m p23 dashboard --root $env:P23_INPUTS --days 60
+python -B -m p23 fetch --root $env:P23_INPUTS --days 120
+python -B -m p23 ingest --root $env:P23_INPUTS --days 120
+python -B -m p23 dashboard --root $env:P23_INPUTS --days 120
 $env:P25_REPORT = Join-Path $env:P23_INPUTS 'reports/dashboard.json'
 python -B -m unittest -v p23.test_archive gateway.test_gateway
 node test_engine.mjs $env:P25_REPORT
 ```
 
 For reports longer than 30 days the dashboard shows both the entire period and a second view beginning on day 31. The second view uses equity at the close of day 30 as its starting value and initial high-water mark. Wallet history, open positions, pending confirmations and risk state continue across the boundary. Fees, slippage, signed funding and marked gross profit are differences between ledger snapshots. Closed trades count exits within the selected period. The open count is measured at its end. Data gaps during exposure leave minute drawdown unresolved.
+
+From day 61 onward a third view starts at the close of day 60. With 120 days this isolates the latest 60 days without reinitializing any accounts. All three views are historical. The full-period diagnostics use each closed trade's net result after fees, slippage and signed funding. Top-two and wallet shares use the sum of positive closed results as their denominator. Subtracting the two best positive trades from total net (including open P&L) is an arithmetic sensitivity check. It cannot simulate how later position sizes would change.
+
+Gap runs count consecutive minutes of missing or zero-volume prices during an open position. Observed drawdown uses available marks only. The brake scales new entries from the pre-entry drawdown, by half at 10% and by a quarter at 15%. Only filled entries count. Wallet-based reductions are tracked separately.
 
 The additional days belong to the historical archive and may already have informed strategy selection. Keep the independently funded 27-day extension and forward observations separate. The updated gateway also reads earlier compact reports. Deploy compatible readers before promoting a detailed report.

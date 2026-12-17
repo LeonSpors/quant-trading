@@ -39,6 +39,8 @@ const stamp = (ms: number) =>
   new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 
 const runs = [...studies, "p23"] as const;
+const runName = (id: string, data?: ArchiveData) =>
+  data?.id === "p23" && data.paper?.sourceHash ? "P25" : id.toUpperCase();
 type Run = (typeof runs)[number];
 
 async function load(id: Run, signal: AbortSignal) {
@@ -107,7 +109,7 @@ export function Overview({
                   choose("Flexibel");
                 }}
               >
-                {id.toUpperCase()} ·{" "}
+                {runName(id, results[id])} ·{" "}
                 {id === "p21"
                   ? "Referenz"
                   : id === "p22"
@@ -211,15 +213,17 @@ function EngineLedger({ data, rule }: { data: EngineSnapshot; rule: Rule }) {
 }
 
 function ScenarioTable({ data }: { data: EngineSnapshot }) {
-  const [later, selectLater] = useState(false);
+  const [period, selectPeriod] = useState<0 | 30 | 60>(0);
   const p = data.paper;
   if (!p) return null;
   const extended = p.rows.every((r) => r.extension !== undefined);
-  const offset = extended && later ? 30 : 0;
+  const continued = p.rows.every((r) => r.continuation !== undefined);
+  const offset = period === 60 && continued ? 60 : period === 30 && extended ? 30 : 0;
+  const length = data.archiveDays - offset;
   const rows = p.rows.map((r) => ({
     ...r,
     initialUSD: r.eur * p.usdPerEUR,
-    ...(offset ? r.extension : undefined),
+    ...(offset === 60 ? r.continuation : offset === 30 ? r.extension : undefined),
   }));
   return (
     <section className="qp-book">
@@ -230,19 +234,24 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
         </small>
       </div>
       {extended && (
-        <div className="qp-toggle" aria-label="Paper-Zeitraum">
-          <button aria-pressed={!later} onClick={() => selectLater(false)}>
+        <div className="qp-toggle" style={{ flexWrap: "wrap", maxWidth: "100%" }} aria-label="Paper-Zeitraum">
+          <button aria-pressed={!offset} onClick={() => selectPeriod(0)}>
             Gesamt · {data.archiveDays} Tage
           </button>
-          <button aria-pressed={later} onClick={() => selectLater(true)}>
+          <button aria-pressed={offset === 30} onClick={() => selectPeriod(30)}>
             Ab Tag 31 · {data.archiveDays - 30} Tage
           </button>
+          {continued && (
+            <button aria-pressed={offset === 60} onClick={() => selectPeriod(60)}>
+              Ab Tag 61 · {data.archiveDays - 60} Tage
+            </button>
+          )}
         </div>
       )}
       {offset > 0 && (
         <p>
           Konten und Positionen laufen weiter. Rendite und Tagesend-Drawdown
-          beginnen mit dem Schlusswert von Tag 30. Die Eurobeträge bezeichnen
+          beginnen mit dem Schlusswert von Tag {offset}. Die Eurobeträge bezeichnen
           das ursprüngliche Profil.
         </p>
       )}
@@ -254,7 +263,7 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
         <span>Regel</span>
         <span>Profil</span>
         <span>Netto USD</span>
-        <span>Rendite</span>
+        <span>Gesamt / 30 Tage geom.</span>
         <span>Tagesend-DD</span>
       </div>
       {rows.map((r) => (
@@ -262,8 +271,9 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
           <span>{r.rule}</span>
           <span data-label="Profil">{r.eur} €</span>
           <span data-label="Netto USD">{format(r.net)}</span>
-          <span data-label="Rendite">
-            {percent(r.net / r.initialUSD)}
+          <span data-label="Gesamt / 30 Tage geom.">
+            {percent(r.net / r.initialUSD)} /{" "}
+            {percent(length < 30 ? null : (1 + r.net / r.initialUSD) ** (30 / length) - 1)}
           </span>
           <span data-label="Tagesend-DD">{percent(r.dailyDD)}</span>
         </div>
@@ -274,12 +284,60 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
           unvollständig.
         </p>
       )}
+      {!offset && p.sourceHash && (
+        <details>
+          <summary>Gewinnkonzentration, Kurslücken und DD-Bremse</summary>
+          <p>
+            Anteil der zwei besten Trades bzw. der stärksten Wallet an der Summe
+            aller positiven Nettoabschlüsse. Der Abzug der zwei besten Trades
+            ist eine Rechenprobe ohne erneute Simulation.
+          </p>
+          <div className="qp-row qp-label">
+            <span>Profil</span><span>Gewinner</span><span>Top 2</span>
+            <span>Top-Wallet</span><span>Ohne Top 2</span>
+          </div>
+          {rows.map((r) => {
+            const d = r.diagnostics!;
+            return (
+              <div key={r.eur + r.rule} className="qp-row">
+                <span>{r.eur} € · {r.rule}</span>
+                <span data-label="Gewinner">{d.winners} / {r.closed}</span>
+                <span data-label="Top 2">{percent(d.positive ? d.topTwo / d.positive : null)}</span>
+                <span data-label="Top-Wallet">{percent(d.positive ? d.topWallet / d.positive : null)}</span>
+                <span data-label="Ohne Top 2">{format(r.net - d.topTwo)} $</span>
+              </div>
+            );
+          })}
+          <p>
+            Nur die DD-Bremse reduziert bei 10 % Rückgang den nächsten Einstieg
+            auf die Hälfte, ab 15 % auf ein Viertel.
+            Bestehende Positionen bleiben unverändert. Kurslücken können tiefere
+            Rückgänge verdecken.
+          </p>
+          {rows.filter((r) => r.rule === "DD-Bremse").map((r) => {
+            const d = r.diagnostics!;
+            return (
+              <p key={r.eur}>
+                {r.eur} € · DD-Bremse · {d.halved} halbiert · {d.quartered} geviertelt
+                {" "}· beobachteter Rückgang {percent(d.observedDD)} · {d.gapRuns} Lücken
+                in offenen Positionen ({r.exposedMinutes} min)
+              </p>
+            );
+          })}
+        </details>
+      )}
       <details>
         <summary>Ausführung je Konto</summary>
         {rows.map((r) => (
           <p key={r.eur + r.rule}>
             {r.eur} € · {r.rule} · {r.closed} geschlossen · {r.open} offen ·{" "}
             {r.scaled} reduziert · {r.exposedMinutes} Minuten mit Kurslücke
+            {!offset && r.diagnostics && (
+              <>
+                {" "}· {r.diagnostics.gapRuns} Lücken · beobachteter Rückgang{" "}
+                {percent(r.diagnostics.observedDD)} · realisiert {format(r.diagnostics.realized)} $
+              </>
+            )}
             {r.gross !== undefined && (
               <>
                 <br />
@@ -308,6 +366,7 @@ function Archive({
   const row = data.rows.find((x) => x.rule === rule) ?? data.rows[0];
   return (
     <>
+      {data.id === "p23" && <ScenarioTable data={data} />}
       <div className="qp-grid">
         <section className="qp-chart">
           <div className="qp-tools">
@@ -318,7 +377,7 @@ function Archive({
             </span>
           </div>
           <div className="qp-value">{format(row.series.at(-1))} $</div>
-          <p>Seit Start mit 100 USD · netto</p>
+          <p>Kontrollkonto · 100 USD Start · inkl. Betrieb</p>
           <Equity key={row.rule} data={data} series={row.series} />
           <div className="qp-totals">
             <span>
@@ -336,7 +395,7 @@ function Archive({
         <section className="qp-map">
           <div className="qp-tools">
             <div>
-              <h2>Tagesrenditen · {data.id.toUpperCase()}</h2>
+              <h2>Tagesrenditen · {runName(data.id, data)}</h2>
               <p>Eine Säule pro UTC-Tag · Höhe nach Betrag</p>
             </div>
             <select
@@ -392,10 +451,7 @@ function Archive({
         </div>
       </div>
       {data.id === "p23" ? (
-        <>
-          <EngineLedger data={data} rule={row.rule} />
-          <ScenarioTable data={data} />
-        </>
+        <EngineLedger data={data} rule={row.rule} />
       ) : (
         <div className="qp-foot">
           <span>

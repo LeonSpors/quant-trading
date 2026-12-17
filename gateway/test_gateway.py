@@ -145,6 +145,17 @@ class GatewayTests(unittest.TestCase):
                 tail[key] = tail.get(key, 0) + 1
                 self.assertEqual(status(changed), 503)
 
+            if "sourceHash" in report["paper"]:
+                for key in ("halved", "unexpected", "gapRuns", "topTwo"):
+                    changed = json.loads(json.dumps(report))
+                    diag = changed["paper"]["rows"][0]["diagnostics"]
+                    diag[key] = 1000000
+                    self.assertEqual(status(changed), 503)
+                if report["days"] > 60:
+                    changed = json.loads(json.dumps(report))
+                    changed["paper"]["rows"][0]["continuation"]["net"] += 1
+                    self.assertEqual(status(changed), 503)
+
     def test_login_mark(self):
         for result in (
             self.client.get("/login", base_url=ORIGIN),

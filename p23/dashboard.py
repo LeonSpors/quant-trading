@@ -5,6 +5,7 @@ import json
 from .data import publish, require, SPLIT
 from .verify import verify
 from .paper import PaperBook
+from p21 import digest
 
 FIELDS = (
     "series",
@@ -53,7 +54,9 @@ def dashboard(root, days):
     report = summary(result)
     scenarios = book.report(result)
     require(scenarios["inputHash"] == report["inputHash"], "Input mismatch")
+    fields = ("day", "sha", "funding", "cohort", "wallets", "fills")
     report["paper"] = dict(
+        sourceHash=digest([[s[k] for k in fields] for s in result["sources"]]),
         version=scenarios["version"],
         usdPerEUR=scenarios["usdPerEUR"],
         rows=[
@@ -68,6 +71,8 @@ def dashboard(root, days):
                     "slip",
                     "funding",
                     "extension",
+                    "continuation",
+                    "diagnostics",
                     "dailyDD",
                     "closed",
                     "open",
