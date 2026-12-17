@@ -139,6 +139,7 @@ class GatewayTests(unittest.TestCase):
             for path in [
                 *ROUTES,
                 "/p23/data",
+                "/p24/results",
                 "/assets/app.js",
                 "/stream",
                 "/app.webmanifest",
