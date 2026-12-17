@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 from .data import check_root, connect, funding, read_day, unpack, inventory
 from .dashboard import summary
-from .paper import paper, STRATEGIES, CAPITALS
+from .paper import PaperBook, paper, STRATEGIES, CAPITALS
 from .engine import replay, BASE, FLEX, BRAKE, digest
 
 
@@ -83,6 +83,59 @@ class ArchiveTest(unittest.TestCase):
                 r["initialUSD"] + r["gross"] - r["fees"] - r["slip"] - r["funding"],
             )
         self.assertEqual(p["inputHash"], replay(self.root, 30)["inputHash"])
+
+    def test_shared_stream(self):
+        with connect(self.root, True) as db:
+            if len(inventory(db)) < 60:
+                self.skipTest("60 archive days required")
+        from unittest.mock import patch
+        from .engine import candidates
+
+        accounts = PaperBook()
+        with patch("p23.engine.candidates", wraps=candidates) as stream:
+            combined = replay(self.root, 60, paper=accounts)
+            self.assertEqual(stream.call_count, 60)
+        self.assertEqual(combined, replay(self.root, 60))
+        before = paper(self.root, 30)
+        after = accounts.report(combined)
+        self.assertEqual(len(after["rows"]), 6)
+        self.assertEqual((after["signals"], after["confirmed"]), (210, 103))
+        fields = ("day", "sha", "funding", "cohort", "fills")
+        self.assertEqual(
+            digest([[s[k] for k in fields] for s in combined["sources"]]),
+            "5d2f549f44cf607b68e6b1b89b655d14e4cf9b2f91edd99923c2260f5016e023",
+        )
+        # Independent 60-day run of the pre-consolidation paper loop.
+        metrics = ("net", "gross", "fees", "slip", "funding", "dailyDD")
+        self.assertEqual(
+            digest(
+                [
+                    [r["eur"], r["rule"], *[round(r[k], 8) for k in metrics]]
+                    for r in after["rows"]
+                ]
+            ),
+            "d9e5a064a4008fbdebff451b7f637fa436a6adc1b1e7768d9590de3f3ee6518d",
+        )
+        for previous, full in zip(before["rows"], after["rows"], strict=True):
+            self.assertNotIn("extension", previous)
+            self.assertEqual(previous["eur"], full["eur"])
+            self.assertEqual(previous["rule"], full["rule"])
+            self.assertEqual(full["operations"], 0)
+            tail = full["extension"]
+            self.assertEqual(tail["initialUSD"], previous["equity"])
+            self.assertAlmostEqual(tail["initialUSD"] + tail["net"], full["equity"])
+            for key in (
+                "gross",
+                "fees",
+                "slip",
+                "funding",
+                "net",
+                "scaled",
+                "closed",
+                "exposedMinutes",
+            ):
+                self.assertAlmostEqual(previous[key] + tail[key], full[key])
+            self.assertEqual(full["minuteDD"] is None, full["exposedMinutes"] > 0)
 
     def test_validation(self):
         with connect(self.root, True) as db:

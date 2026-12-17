@@ -4,7 +4,7 @@ import hashlib
 import json
 from .data import publish, require, SPLIT
 from .verify import verify
-from .paper import paper
+from .paper import PaperBook
 
 FIELDS = (
     "series",
@@ -48,8 +48,10 @@ def summary(result):
 
 def dashboard(root, days):
     require(1 <= days <= SPLIT, "Dashboard supports the 365-day archive only")
-    report = summary(verify(root, days))
-    scenarios = paper(root, days)
+    book = PaperBook()
+    result = verify(root, days, paper=book)
+    report = summary(result)
+    scenarios = book.report(result)
     require(scenarios["inputHash"] == report["inputHash"], "Input mismatch")
     report["paper"] = dict(
         version=scenarios["version"],
@@ -61,12 +63,18 @@ def dashboard(root, days):
                     "eur",
                     "rule",
                     "net",
+                    "gross",
+                    "fees",
+                    "slip",
+                    "funding",
+                    "extension",
                     "dailyDD",
                     "closed",
                     "open",
                     "scaled",
                     "exposedMinutes",
                 )
+                if k in r
             }
             for r in scenarios["rows"]
         ],

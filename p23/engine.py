@@ -39,14 +39,19 @@ def revision():
     return digest([source_id(), {p.name: sha(p) for p in files}])
 
 
-def execute(state, item, trend, final):
+def execute(state, item, trend, final, paper=None):
     start = item["source"]["day"] // MIN
     bars = item["bars"]
+    if paper is not None:
+        paper.begin(item)
     for account in state["accounts"].values():
         account["budget"] = max(0, value(account))
     for minute, ready in candidates(
         state, item["events"], set(item["people"]), start, bars
     ):
+        last = final and minute == start + 1439
+        if paper is not None:
+            paper.advance(minute, ready, item, state["prior"], trend, last)
         ids = [f"{minute - 6}-{alias(e[0])}-{e[1]}" for e in ready]
         for rule, a in state["accounts"].items():
             before = a["positions"].get("2")
@@ -60,7 +65,7 @@ def execute(state, item, trend, final):
                 bars,
                 item["rates"],
                 trend,
-                final and minute == start + 1439,
+                last,
             )
             opened = a["positions"].get("2")
             if ready:
@@ -103,6 +108,8 @@ def execute(state, item, trend, final):
         mark_day(a)
         balance(a)
     state["days"] += 1
+    if paper is not None:
+        paper.close_day(state["days"])
 
 
 def balance(a):
@@ -136,7 +143,8 @@ def balance(a):
     )
 
 
-def replay(root, days, control=None):
+def replay(root, days, control=None, *, paper=None):
+    require(1 <= days <= (SPLIT if paper is not None else TOTAL), "Unsupported period")
     history = {"BTC": [], "ETH": []}
     segments = []
     sources = []
@@ -150,7 +158,7 @@ def replay(root, days, control=None):
             item = read_day(db, i)
             sources.append(item["source"])
             final = i + 1 in (SPLIT, TOTAL)
-            execute(state, item, regime(history["BTC"]), final)
+            execute(state, item, regime(history["BTC"]), final, paper)
             if control:
                 control(i, item, state, history, final)
             for coin, h in history.items():

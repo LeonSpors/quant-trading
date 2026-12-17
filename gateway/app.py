@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -202,6 +203,65 @@ def review_loop():
             continue
 
 
+def valid_scenario(row, days, detailed):
+    if type(days) is not int or type(row["eur"]) is not int:
+        return False
+
+    def valid(period, length):
+        for key in ("closed", "scaled", "exposedMinutes"):
+            if type(period[key]) is not int or period[key] < 0:
+                return False
+        if period["exposedMinutes"] > length * 1440:
+            return False
+        for key in ("dailyDD", "net"):
+            if type(period[key]) not in (float, int) or not math.isfinite(period[key]):
+                return False
+        if not 0 <= period["dailyDD"] <= 1:
+            return False
+        if not detailed:
+            return True
+        for key in ("gross", "fees", "slip", "funding"):
+            if type(period[key]) not in (float, int) or not math.isfinite(period[key]):
+                return False
+        net = period["gross"] - period["fees"] - period["slip"] - period["funding"]
+        return (
+            min(period["fees"], period["slip"]) >= 0 and abs(net - period["net"]) < 1e-6
+        )
+
+    if type(row["open"]) is not int or row["open"] not in (0, 1):
+        return False
+    if not valid(row, days) or row["scaled"] > row["closed"] + row["open"]:
+        return False
+    if detailed and days > 30:
+        ext = row["extension"]
+        if set(ext) != {
+            "initialUSD",
+            "dailyDD",
+            "net",
+            "gross",
+            "fees",
+            "slip",
+            "funding",
+            "exposedMinutes",
+            "closed",
+            "scaled",
+        }:
+            return False
+        if not valid(ext, days - 30) or any(
+            ext[k] > row[k]
+            for k in ("closed", "scaled", "exposedMinutes", "fees", "slip")
+        ):
+            return False
+        initial = ext["initialUSD"]
+        end = row["eur"] * 1.1593 + row["net"]
+        return (
+            type(initial) in (float, int)
+            and initial > 0
+            and abs(initial + ext["net"] - end) < 1e-6
+        )
+    return True
+
+
 def valid_archive(report):
     # Reject raw exports or a journal accidentally copied to the report directory.
     keys = {
@@ -244,13 +304,16 @@ def valid_archive(report):
             for rule in ("Flexibel", "Wallet-Limit", "DD-Bremse")
         }
         numeric = {"net", "dailyDD", "closed", "open", "scaled", "exposedMinutes"}
+        detailed = any("gross" in row for row in paper["rows"])
+        fields_expected = numeric | {"eur", "rule"}
+        if detailed:
+            fields_expected.update(("gross", "fees", "slip", "funding"))
+            if report["days"] > 30:
+                fields_expected.add("extension")
         for row in paper["rows"]:
-            if (
-                set(row) != numeric | {"eur", "rule"}
-                or (row["eur"], row["rule"]) not in expected
-            ):
+            if set(row) != fields_expected or (row["eur"], row["rule"]) not in expected:
                 return False
-            if any(type(row[k]) not in (int, float) for k in numeric):
+            if not valid_scenario(row, report["days"], detailed):
                 return False
             expected.remove((row["eur"], row["rule"]))
         if expected:

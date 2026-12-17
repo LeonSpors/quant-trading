@@ -211,39 +211,64 @@ function EngineLedger({ data, rule }: { data: EngineSnapshot; rule: Rule }) {
 }
 
 function ScenarioTable({ data }: { data: EngineSnapshot }) {
+  const [later, selectLater] = useState(false);
   const p = data.paper;
   if (!p) return null;
+  const extended = p.rows.every((r) => r.extension !== undefined);
+  const offset = extended && later ? 30 : 0;
+  const rows = p.rows.map((r) => ({
+    ...r,
+    initialUSD: r.eur * p.usdPerEUR,
+    ...(offset ? r.extension : undefined),
+  }));
   return (
     <section className="qp-book">
       <div className="qp-tools">
         <h2>Paper-Vergleich · 0 € Serverkosten</h2>
         <small>
-          {day(data.start)} bis {day(data.end)} UTC
+          {day(data.start + offset * 86400000)} bis {day(data.end)} UTC
         </small>
       </div>
+      {extended && (
+        <div className="qp-toggle" aria-label="Paper-Zeitraum">
+          <button aria-pressed={!later} onClick={() => selectLater(false)}>
+            Gesamt · {data.archiveDays} Tage
+          </button>
+          <button aria-pressed={later} onClick={() => selectLater(true)}>
+            Ab Tag 31 · {data.archiveDays - 30} Tage
+          </button>
+        </div>
+      )}
+      {offset > 0 && (
+        <p>
+          Konten und Positionen laufen weiter. Rendite und Tagesend-Drawdown
+          beginnen mit dem Schlusswert von Tag 30. Die Eurobeträge bezeichnen
+          das ursprüngliche Profil.
+        </p>
+      )}
       <p>
         Startwert zum EZB-Kurs vom 17.11.2025 · 1 € = 1,1593 USD. Netto in USD
         nach Gebühren, Slippage und Funding. Keine Devisengeschäfte.
       </p>
       <div className="qp-row qp-label">
         <span>Regel</span>
-        <span>Start</span>
+        <span>Profil</span>
         <span>Netto USD</span>
         <span>Rendite</span>
         <span>Tagesend-DD</span>
       </div>
-      {p.rows.map((r) => (
+      {rows.map((r) => (
         <div key={r.eur + r.rule} className="qp-row">
           <span>{r.rule}</span>
-          <span data-label="Start">{r.eur} €</span>
+          <span data-label="Profil">{r.eur} €</span>
           <span data-label="Netto USD">{format(r.net)}</span>
           <span data-label="Rendite">
-            {percent(r.net / (r.eur * p.usdPerEUR))}
+            {percent(r.net / r.initialUSD)}
           </span>
           <span data-label="Tagesend-DD">{percent(r.dailyDD)}</span>
         </div>
       ))}
-      {p.rows.some((r) => r.exposedMinutes > 0) && (
+      {rows.some((r) => r.exposedMinutes > 0) && (
         <p className="warn">
           Kurslücken bei offenen Positionen. Der Minuten-Drawdown ist
           unvollständig.
@@ -251,10 +276,18 @@ function ScenarioTable({ data }: { data: EngineSnapshot }) {
       )}
       <details>
         <summary>Ausführung je Konto</summary>
-        {p.rows.map((r) => (
+        {rows.map((r) => (
           <p key={r.eur + r.rule}>
             {r.eur} € · {r.rule} · {r.closed} geschlossen · {r.open} offen ·{" "}
             {r.scaled} reduziert · {r.exposedMinutes} Minuten mit Kurslücke
+            {r.gross !== undefined && (
+              <>
+                <br />
+                USD · Start {format(r.initialUSD)} · Brutto {format(r.gross)} · Gebühren{" "}
+                {format(r.fees!)} · Slippage {format(r.slip!)} · Funding{" "}
+                {format(r.funding!)} · Ende {format(r.initialUSD + r.net)}
+              </>
+            )}
           </p>
         ))}
         <p>Paper-Version · {p.version}</p>

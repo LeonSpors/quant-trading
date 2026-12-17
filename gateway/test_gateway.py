@@ -1,3 +1,5 @@
+import json
+import os
 import secrets
 import unittest
 from pathlib import Path
@@ -119,6 +121,29 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(status(), 503)
         with patch.dict("os.environ", {"P23_REPORT_DIR": ""}):
             self.assertEqual(status(), 404)
+
+    @unittest.skipUnless(os.getenv("P25_REPORT"), "Set P25_REPORT to a verified report")
+    def test_extended_paper(self):
+        from gateway.reports import pack, unpack
+
+        report = unpack(json.loads(Path(os.environ["P25_REPORT"]).read_bytes()))
+        self.assertGreater(report["days"], 30)
+        self.post()
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"P23_REPORT_DIR": folder}),
+        ):
+            def status(data):
+                path = Path(folder) / "dashboard.json"
+                path.write_text(json.dumps(pack(data)), encoding="utf-8")
+                return self.client.get("/p23/data", base_url=ORIGIN).status_code
+
+            self.assertEqual(status(report), 200)
+            for key in ("initialUSD", "fees", "net", "unexpected"):
+                changed = json.loads(json.dumps(report))
+                tail = changed["paper"]["rows"][0]["extension"]
+                tail[key] = tail.get(key, 0) + 1
+                self.assertEqual(status(changed), 503)
 
     def test_login_mark(self):
         for result in (

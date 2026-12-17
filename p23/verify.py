@@ -61,7 +61,7 @@ def compare(state, ref, mapping, label):
         require(trades(state, name) == trades(ref, key), f"{label} {name} trades")
 
 
-def verify(root, days):
+def verify(root, days, *, paper=None):
     rows = manifest(root, False)
     first = second = None
     with (
@@ -149,4 +149,4 @@ def verify(root, days):
             compare(state, second, {k: k for k in RULES}, label + " P22")
             market.save_day(db, day, path)
 
-        return replay(root, days, control)
+        return replay(root, days, control, paper=paper)

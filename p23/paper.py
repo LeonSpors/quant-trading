@@ -2,11 +2,10 @@
 
 from decimal import Decimal
 from pathlib import Path
-from .data import FIRST, MIN, SPLIT, connect, inventory, read_day, require, sha
-from .engine import balance, revision
+from .data import FIRST, require, sha
+from .engine import balance, replay
 from p21 import digest
-from p22_engine import FLEX, CAP, BRAKE, book, candidates
-from regime_engine import regime
+from p22_engine import FLEX, CAP, BRAKE, book
 from risklab_engine import value
 from trail_engine import step
 
@@ -83,67 +82,96 @@ def tick(a, rule, m, ready, item, prior, trend, last):
             a["costs"][key] += trade[key]
 
 
-def paper(root, days):
-    require(1 <= days <= SPLIT and FIRST == 1763424000000, "Unsupported EUR period")
-    stream = book([])
-    accounts = {}
-    history = []
-    for eur in CAPITALS:
-        initial = float(eur * USD_PER_EUR)
-        for rule, a in book(STRATEGIES)["accounts"].items():
-            a.update(cash=initial, peak=initial, series=[initial])
-            accounts[eur, rule] = a
-    with connect(root, True) as db:
-        hashes = inventory(db)
-        require(len(hashes) >= days, "Incomplete archive")
-        for i in range(days):
-            item = read_day(db, i)
-            bars = item["bars"]
-            require(set(bars) == set(PRECISION), "Market universe changed")
-            start = item["source"]["day"] // MIN
-            trend = regime(history)
-            for a in accounts.values():
-                a["budget"] = max(0, value(a))
-            for m, ready in candidates(
-                stream, item["events"], set(item["people"]), start, bars
-            ):
-                for (_, rule), a in accounts.items():
-                    tick(
-                        a,
-                        rule,
-                        m,
-                        ready,
-                        item,
-                        stream["prior"],
-                        trend,
-                        i + 1 == SPLIT and m == start + 1439,
-                    )
-            history.append(bars["BTC"][max(bars["BTC"])][3])
-            for a in accounts.values():
-                a["series"].append(max(0, value(a)))
-                balance(a)
-    rows = []
-    for (eur, rule), a in accounts.items():
-        stats = balance(a)
-        initial = stats.pop("series")[0]
-        rows.append(
-            dict(
-                eur=eur,
-                rule=rule,
-                initialUSD=initial,
-                netReturn=stats["net"] / initial,
-                **stats,
+class PaperBook:
+    """Consume the exact minute batches used by the control accounts."""
+
+    def __init__(self):
+        self.accounts = {}
+        self.boundary = {}
+        for eur in CAPITALS:
+            initial = float(eur * USD_PER_EUR)
+            for rule, account in book(STRATEGIES)["accounts"].items():
+                account.update(cash=initial, peak=initial, series=[initial])
+                self.accounts[eur, rule] = account
+
+    def begin(self, item):
+        require(set(item["bars"]) == set(PRECISION), "Market universe changed")
+        for a in self.accounts.values():
+            a["budget"] = max(0, value(a))
+
+    def advance(self, minute, ready, item, prior, trend, last):
+        for (_, rule), a in self.accounts.items():
+            tick(a, rule, minute, ready, item, prior, trend, last)
+
+    def close_day(self, day):
+        for key, a in self.accounts.items():
+            require(len(a["series"]) == day, "Non-consecutive paper day")
+            a["series"].append(max(0, value(a)))
+            stats = balance(a)
+            require(stats["operations"] == 0, "Unexpected server charge")
+            if day == 30:
+                self.boundary[key] = {k: v for k, v in stats.items() if k != "series"}
+
+    def report(self, result):
+        (segment,) = result["segments"]
+        days = segment["days"]
+        rows = []
+        for (eur, rule), a in self.accounts.items():
+            stats = balance(a)
+            series = stats.pop("series")
+            require(len(series) == days + 1, "Paper period mismatch")
+            initial = series[0]
+            if days > 30:
+                prior = self.boundary[eur, rule]
+                stats["extension"] = window(stats, prior, series[30:])
+            rows.append(
+                dict(
+                    eur=eur,
+                    rule=rule,
+                    initialUSD=initial,
+                    netReturn=stats["net"] / initial,
+                    **stats,
+                )
             )
+        return dict(
+            schema="p23.paper.v1",
+            days=days,
+            start=FIRST,
+            usdPerEUR=float(USD_PER_EUR),
+            inputHash=result["inputHash"],
+            version=digest([result["version"], sha(Path(__file__))]),
+            signals=segment["signals"],
+            confirmed=segment["confirmed"],
+            missing=segment["missing"],
+            rows=rows,
         )
-    return dict(
-        schema="p23.paper.v1",
-        days=days,
-        start=FIRST,
-        usdPerEUR=float(USD_PER_EUR),
-        inputHash=digest(hashes[:days]),
-        version=digest([revision(), sha(Path(__file__))]),
-        signals=stream["signals"],
-        confirmed=stream["confirmed"],
-        missing=stream["missing"],
-        rows=rows,
-    )
+
+
+def window(stats, prior, series):
+    # Rebase risk at the boundary, carrying actual equity and any open position.
+    peak = series[0]
+    require(peak > 0, "No opening equity for the extension")
+    dd = 0
+    for equity in series[1:]:
+        peak = max(peak, equity)
+        dd = max(dd, 1 - equity / peak)
+    delta = {
+        k: stats[k] - prior[k]
+        for k in (
+            "gross",
+            "fees",
+            "slip",
+            "funding",
+            "net",
+            "exposedMinutes",
+            "closed",
+            "scaled",
+        )
+    }
+    require(abs(series[-1] - series[0] - delta["net"]) < 1e-6, "Window imbalance")
+    return dict(initialUSD=series[0], dailyDD=dd, **delta)
+
+
+def paper(root, days):
+    accounts = PaperBook()
+    return accounts.report(replay(root, days, paper=accounts))

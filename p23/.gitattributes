@@ -1,0 +1,3 @@
+# Preserve the byte fingerprints of the daily package builder and paper runner.
+data.py text eol=lf
+paper.py text eol=lf

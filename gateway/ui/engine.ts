@@ -22,7 +22,29 @@ function check(valid: boolean) {
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const hash = (s: string) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
 
-type Scenario = {
+type Costs = { gross: number; fees: number; slip: number; funding: number };
+type WindowStats = Costs & {
+  initialUSD: number;
+  net: number;
+  dailyDD: number;
+  closed: number;
+  scaled: number;
+  exposedMinutes: number;
+};
+
+function checkPeriod(r: Omit<WindowStats, "initialUSD">, days: number) {
+  check(
+    [r.gross, r.fees, r.slip, r.funding, r.net, r.dailyDD].every(Number.isFinite) &&
+      [r.closed, r.scaled, r.exposedMinutes].every(count) &&
+      r.exposedMinutes <= days * 1440 &&
+      r.dailyDD >= 0 && r.dailyDD <= 1 &&
+      r.fees >= 0 && r.slip >= 0 &&
+      Math.abs(r.gross - r.fees - r.slip - r.funding - r.net) < 1e-6,
+  );
+}
+
+type Scenario = Partial<Costs> & {
+  extension?: WindowStats;
   eur: number;
   rule: string;
   net: number;
@@ -78,6 +100,7 @@ export async function engineSnapshot(envelope: unknown) {
         Array.isArray(paper.rows) &&
         paper.rows.length === 6,
     );
+    const detailed = paper.rows.some((r: Scenario) => r.gross !== undefined);
     const seen = new Set<string>();
     for (const r of paper.rows) {
       check(
@@ -91,6 +114,19 @@ export async function engineSnapshot(envelope: unknown) {
           Number.isFinite(r.dailyDD) &&
           r.dailyDD >= 0,
       );
+      check(r.scaled <= r.closed + r.open && r.exposedMinutes <= days * 1440);
+      if (detailed) checkPeriod(r, days);
+      check((r.extension !== undefined) === (detailed && days > 30));
+      if (r.extension !== undefined) {
+        const w = r.extension;
+        checkPeriod(w, days - 30);
+        check(
+          Number.isFinite(w.initialUSD) && w.initialUSD > 0 &&
+            w.closed <= r.closed && w.scaled <= r.scaled &&
+            w.exposedMinutes <= r.exposedMinutes &&
+            Math.abs(w.initialUSD + w.net - (r.eur * paper.usdPerEUR + r.net)) < 1e-6,
+        );
+      }
       seen.add(r.eur + r.rule);
     }
     check(seen.size === 6);
