@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { engineSnapshot } from "./gateway/ui/engine.ts";
+
+const envelope = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const report = await engineSnapshot(envelope);
+assert.equal(report.rows.length, 3);
+assert.equal(report.id, "p23");
+for (const row of report.rows) {
+  assert.equal(row.dd === null, row.account.exposedMinutes > 0);
+  assert.equal(row.monthly === null, report.archiveDays < 30);
+}
+await assert.rejects(
+  engineSnapshot({ ...envelope, payload: envelope.payload + " " }),
+);
+for (const change of [
+  (a) => a.series.pop(),
+  (a) => (a.fees += 1),
+  (a) => (a.minuteDD = a.minuteDD === null ? 0 : null),
+]) {
+  const data = JSON.parse(envelope.payload);
+  change(data.accounts.Flexibel);
+  const payload = JSON.stringify(data);
+  const sha256 = createHash("sha256").update(payload).digest("hex");
+  await assert.rejects(engineSnapshot({ payload, sha256 }));
+}
+console.log("Dashboard contract passed", report.archiveDays);

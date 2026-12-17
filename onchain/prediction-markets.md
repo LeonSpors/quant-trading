@@ -52,6 +52,4 @@ Strategy page: [Prediction-market mispricing](../strategies/market-microstructur
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../zh-CN/onchain/prediction-markets.md) · [日本語](../ja/onchain/prediction-markets.md)</sub>
-
 </div>

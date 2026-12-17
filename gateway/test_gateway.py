@@ -101,10 +101,30 @@ class GatewayTests(unittest.TestCase):
         for path in ("/smart/receipt", "/smart/review"):
             self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 404)
 
+    def test_archive_report(self):
+        self.post()
+
+        def status():
+            return self.client.get("/p23/data", base_url=ORIGIN).status_code
+
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"P23_REPORT_DIR": folder}),
+        ):
+            self.assertEqual(status(), 503)
+            path = Path(folder) / "dashboard.json"
+            path.write_bytes(b'{"payload":"{}", "sha256":"wrong"}')
+            self.assertEqual(status(), 503)
+            path.write_bytes(b"x" * 131073)
+            self.assertEqual(status(), 503)
+        with patch.dict("os.environ", {"P23_REPORT_DIR": ""}):
+            self.assertEqual(status(), 404)
+
     def test_public_surface(self):
         with patch("gateway.app.fetch") as backend:
             for path in [
                 *ROUTES,
+                "/p23/data",
                 "/assets/app.js",
                 "/stream",
                 "/app.webmanifest",
@@ -124,6 +144,25 @@ class GatewayTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 303)
                     self.assertEqual(response.location, "/login")
             backend.assert_not_called()
+
+    def test_study_downloads(self):
+        self.post()
+        for worker, port in (("p21", 8780), ("p22", 8781)):
+            path = f"/{worker}/export"
+            with self.subTest(path=path), patch("gateway.app.HTTPConnection") as backend:
+                response = backend.return_value.getresponse.return_value
+                response.status = 200
+                response.getheader.return_value = "application/json"
+                response.read.return_value = b"{}"
+                result = self.client.get(path, base_url=ORIGIN)
+                backend.assert_called_once_with(worker, port, timeout=30)
+                backend.return_value.request.assert_called_once_with("GET", path)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.headers["Content-Disposition"], f"attachment; filename={worker}.json")
+                self.assertIn("no-store", result.headers["Cache-Control"])
+                self.assertIn("noindex", result.headers["X-Robots-Tag"])
+                response.status = 500
+                self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 502)
 
     def test_session_and_logout(self):
         self.assertEqual(self.post(origin="https://invalid.example").status_code, 403)

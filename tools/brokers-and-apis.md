@@ -49,6 +49,4 @@ All 24 venues with their MCP servers and skills: **[quants.md/brokers](https://q
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../zh-CN/tools/brokers-and-apis.md) · [日本語](../ja/tools/brokers-and-apis.md)</sub>
-
 </div>

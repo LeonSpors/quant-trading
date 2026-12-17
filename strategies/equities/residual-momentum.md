@@ -76,6 +76,4 @@ Blitz, D., Huij, J. & Martens, M. (2011). *Residual Momentum.* Journal of Empiri
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/equities/residual-momentum.md) · [日本語](../../ja/strategies/equities/residual-momentum.md)</sub>
-
 </div>

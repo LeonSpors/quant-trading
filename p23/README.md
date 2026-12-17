@@ -1,0 +1,51 @@
+# P23 archive processing and paper execution
+
+Run these commands from the repository root in an isolated Python 3.11 environment. Reserve about 4 GB for nine UTC days or 10 GB for 30 days, plus temporary storage for verification. Keep the dedicated archive directory, database, reports and wallet aliases outside Git.
+
+```powershell
+python -m pip install -r p23/requirements.txt
+$env:P23_INPUTS = Join-Path $env:LOCALAPPDATA 'quant-p23/archive-v1'
+python -B -m p23 fetch --root $env:P23_INPUTS --days 9
+python -B -m p23 ingest --root $env:P23_INPUTS --days 9
+python -B -m p23 replay --root $env:P23_INPUTS --days 9
+python -B -m p23 verify --root $env:P23_INPUTS --days 9
+python -B -m unittest -v p23.test_archive
+```
+
+Only `fetch` requires network access after installation. The day count always starts on 18 November 2025. Rerun an interrupted command to check existing files and resume. The manifest pins each Parquet hash. Funding checks cover market membership, hourly coverage and finite values. Compare funding hashes with approved exports to verify provenance. Use a fresh directory for a different revision.
+
+## Processing and execution
+
+- `ingest` selects wallets before processing the current day. Yesterday's wallets remain visible only to cancel pending confirmations. One DuckDB transaction commits each day's market minutes, funding, events, gaps, source evidence and updated rankings.
+- `replay` reads the daily packages. One signal stream feeds three independent USD 100 controls. Day 366 resets capital and retains market history. Shorter runs keep open positions.
+- Signals confirm at the close of minute +5. The earliest entry is the open of +6. The journal uses UTC epoch minutes and records occupied accounts. Day timestamps use milliseconds. The flexible and drawdown brake rules inherit P22's first-candidate leverage convention even if a later candidate fills. Changing this requires a new revision.
+- Net USD profit equals gross profit including open positions less fees, slippage, signed funding and operations. Controls retain USD 12 per year in operating costs. Missing prices during an open position leave `minuteDD` null. The `observedDD` and `dailyDD` fractions describe observed and closing drawdown respectively.
+- `verify` rebuilds reference books from raw files in a temporary database. A mismatch stops the report. P21 checks two controls and P22 checks all three. Shared signal and execution code can hide common model errors.
+
+## Regression coverage
+
+The nine-day test checks the source fingerprint against both approved exports from 17 December 2026. The first nine days contain 23,403,296 fill rows, 22 signals and 14 confirmations. Each account closed one trade and retained one open position. The brake remained inactive.
+
+The 30-day check covers 18 November through 17 December 2025 with 61,023,688 fill rows, 78 signals and 37 confirmations. It compares source hashes and all 31 equity points including opening capital against exports rounded to four decimals. On 29 November all eight markets lacked prices at 08:48 and 08:49 UTC during an open BTC position. The complete minute drawdown is unknown. The daily curve remains available.
+
+Further checks must cover the first actual brake activation, competing entries where the first candidate is rejected and the capital reset after day 365. The existing workers retain control blocks, walk-forward tests and forward state.
+
+## EUR comparison and dashboard
+
+```powershell
+python -B -m p23 fetch --root $env:P23_INPUTS --days 30
+python -B -m p23 ingest --root $env:P23_INPUTS --days 30
+python -B -m p23 paper --root $env:P23_INPUTS --days 30
+python -B -m p23 dashboard --root $env:P23_INPUTS --days 30
+$env:P23_REPORT_DIR = Join-Path $env:P23_INPUTS 'reports'
+node test_engine.mjs (Join-Path $env:P23_REPORT_DIR 'dashboard.json')
+python -B -m unittest -v p23.test_archive
+```
+
+The paper comparison runs the flexible, wallet limit and drawdown brake rules at EUR 180 and EUR 200. All six accounts share one signal stream. Changes to browser drafts cannot trigger a run.
+
+The [ECB rate for 17 November 2025](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:C_202505659) values initial capital once at USD 1.1593 per EUR. The model omits currency trades, conversion charges and subsequent EUR revaluation. Server costs are zero. Fees, slippage, funding and the USD 10 minimum follow the archive model. Quantities round down to the [lot sizes](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size) observed through Hyperliquid `info/meta` on 17 December 2026. Historical precision changes are unknown.
+
+Run commands sequentially. Ingestion requires exclusive access. The dashboard command verifies the controls before atomically replacing `reports/dashboard.json`. A failed run leaves the previous report intact. Check its end date. Reports cover the first 1 to 365 days and exclude the separately funded extension.
+
+Give the [gateway](../gateway/README.md) read-only access to the report directory. Its authenticated route reads only the fixed file in `P23_REPORT_DIR`. The checksum detects corruption. Restrict write permissions to trusted producers. Reports exclude wallet aliases, individual orders, raw data and drafts. An unset directory hides the report. A corrupt file raises a warning. Refreshing rereads the file without starting a background job.

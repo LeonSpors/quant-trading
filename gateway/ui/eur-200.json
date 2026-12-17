@@ -1,0 +1,25 @@
+[
+  {
+    "schema": 1,
+    "status": "draft",
+    "reference": "d84f3163dad080bc8ea74dca4fde045d45d9b2152a30b877f1aafa7f06186550",
+    "parent": null,
+    "strategy": "copy",
+    "rule": "Flexibel",
+    "capital": 200,
+    "currency": "EUR",
+    "reason": "Kapitalvergleich bei gleicher P22-Regel und identischen Handelskosten. Vor dem Paper-Lauf Umrechnungskurs und Marktgrenzen prüfen.",
+    "execution": "paper",
+    "costs": {
+      "fees": true,
+      "slippage": true,
+      "funding": true,
+      "server": false
+    },
+    "target": {
+      "monthlyAtLeast": 0.0618,
+      "drawdownBelow": 0.2
+    },
+    "id": "93616053866c60d82f0ed1e13436d054fba15687cd8e95ab7e375488ebd00c7d"
+  }
+]

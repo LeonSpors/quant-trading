@@ -1,3 +1,5 @@
+import { compareStudies, type Comparison } from "./comparison";
+import locks from "./protocols.json" with { type: "json" };
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,6 +17,8 @@ import {
 } from "@tanstack/react-table";
 import {
   LayoutDashboard,
+  ChartNoAxesColumnIncreasing,
+  Plus,
   Wallet,
   Layers,
   Activity,
@@ -22,9 +26,7 @@ import {
   ArrowLeftRight,
   ShieldCheck,
   Server,
-  Settings,
   ChartColumnIncreasing,
-  Lightbulb,
   LogOut,
   ChevronDown,
   Info,
@@ -44,16 +46,18 @@ import { Button } from "./button";
 import "@fontsource-variable/geist/index.css";
 import "@fontsource-variable/geist-mono/index.css";
 import "./style.css";
+import { groups, type Revision } from "./platform";
+import { Overview, Profiles } from "./workspace";
 
 const pages = [
   "Übersicht",
   "Portfolios",
-  "Strategien",
+  "Handelsregeln",
   "Märkte",
-  "Forschung",
+  "Kandidaten",
   "Ausführung",
-  "Risiko",
-  "System",
+  "Portfoliorisiko",
+  "Dienste",
   "Einstellungen",
   "Profitability",
   "Intelligence",
@@ -65,27 +69,9 @@ const pages = [
   "Trailing",
   "Einstiege",
   "Marktphasen",
-];
-const icons = [
-  LayoutDashboard,
-  Wallet,
-  Layers,
-  Activity,
-  FlaskConical,
-  ArrowLeftRight,
-  ShieldCheck,
-  Server,
-  Settings,
-  ChartColumnIncreasing,
-  Lightbulb,
-  Radio,
-  TrendingDown,
-  FlaskConical,
-  ArrowLeftRight,
-  ShieldCheck,
-  Activity,
-  Target,
-  Layers,
+  "Paper-Konten",
+  "Profile",
+  "Vergleich",
 ];
 const paths = [
   "overview",
@@ -107,6 +93,9 @@ const paths = [
   "trailing",
   "selection",
   "regime",
+  "lab",
+  "profiles",
+  "comparison",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -169,10 +158,11 @@ const keys = [
   "/discovery",
   "/smart",
 ];
-function useFeed() {
+function useFeed(enabled: boolean) {
   const [data, set] = useState<any>({}),
     [live, status] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let stopped = false,
       ws: WebSocket,
       timer,
@@ -237,8 +227,9 @@ function useFeed() {
       clearTimeout(timer);
       clearTimeout(watch);
       ws.close();
+      status(false);
     };
-  }, []);
+  }, [enabled]);
   return { data, live };
 }
 function Spark({ values }) {
@@ -1487,29 +1478,46 @@ function Dashboard({ page, tab, data }) {
 
 function App() {
   const [[path, tab], go] = useState(route),
-    [menu, toggle] = useState(false);
-  const { data, live } = useFeed();
+    [menu, toggle] = useState(false),
+    [searching, openSearch] = useState(false),
+    [term, find] = useState("");
   const page = Math.max(paths.indexOf(path), 0);
+  const localView = ["overview", "profiles", "comparison"].includes(paths[page]);
+  const { data, live } = useFeed(!localView);
   useEffect(() => {
     const on = () => {
       go(route());
       toggle(false);
       window.scrollTo(0, 0);
     };
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openSearch(true);
+      }
+    };
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    window.addEventListener("keydown", shortcut);
+    return () => {
+      window.removeEventListener("hashchange", on);
+      window.removeEventListener("keydown", shortcut);
+    };
   }, []);
-  const link = (i) => {
-    const Icon = icons[i];
+  const [drafts, setDrafts] = useState<Revision[]>([]);
+  const group = groups.find(item => item.routes.includes(paths[page])) ?? groups[0];
+  const link = (item: typeof group, i: number) => {
+    const Icon = [LayoutDashboard, Wallet, Layers, FlaskConical, Activity, ShieldCheck, Server][i];
     return (
       <a
-        key={i}
-        href={"#" + paths[i]}
-        aria-current={page === i ? "page" : undefined}
+        key={item.title}
+        title={item.title}
+        aria-label={item.title}
+        href={"#" + item.routes[0]}
+        aria-current={item === group ? "page" : undefined}
         onClick={() => toggle(false)}
       >
-        <Icon size={18} />
-        {pages[i]}
+        <Icon size={19} />
+        <span>{item.title}</span>
       </a>
     );
   };
@@ -1521,42 +1529,62 @@ function App() {
   return (
     <>
       <aside>
-        <div className="brand">
-          <img width="30" height="30" src="/icon192.png" />
-          Quant
-        </div>
+        <a className="brand" href="#overview" aria-label="Quant · Startseite">
+          <ChartNoAxesColumnIncreasing strokeWidth={3} size={24}/>
+        </a>
         <nav>
-          {[
-            0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
-          ].map(link)}
+          {groups.map(link)}
         </nav>
         <form action="/logout" method="post">
-          <Button variant="ghost">
+          <Button variant="ghost" title="Abmelden" aria-label="Abmelden">
             <LogOut size={17} />
-            Abmelden
           </Button>
         </form>
       </aside>
       <main>
         <header>
-          <h1>{pages[page]}</h1>
+          <div className="qp-crumb"><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
+            {localView ? <strong>{path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
             <strong className={live && !stale ? "up" : "warn"}>
               <Radio size={15} />
               {!live ? "Verbinden" : stale ? "Prüfen" : "Live"}
-            </strong>
+            </strong>}
+          </div>
+          <div className="qp-quick">
+            <button title="Suche (Strg+K)" aria-label="Suche" onClick={() => openSearch(true)}><Search size={16}/></button>
+            <a href="#comparison" aria-label="Vergleich"><ShieldCheck size={16}/><span>Vergleich</span></a>
+            <a href="#profiles" aria-label="Profil bearbeiten"><Plus size={16}/><span>Strategieprofil</span></a>
           </div>
         </header>
-        <Dashboard
-          key={page + path + (tab || "")}
-          page={page}
-          tab={tab}
-          data={data}
-        />
+        {searching && <Modal title="Bereich suchen" close={() => {openSearch(false); find("")}}>
+          <input className="qp-query" aria-label="Bereich suchen" autoFocus placeholder="Name oder Bereich …"
+            value={term} onChange={e => find(e.target.value)}/>
+          <div className="qp-hits">
+            {groups.flatMap(item => item.routes.map(route => {
+              const name = item.title + " / " + pages[paths.indexOf(route)];
+              return name.toLowerCase().includes(term.trim().toLowerCase()) &&
+                <a key={route} href={"#" + route} onClick={() => {openSearch(false); find("")}}>{name}</a>;
+            }))}
+          </div>
+        </Modal>}
+        <div className="qp-routes" role="navigation" aria-label={group.title}>
+          <h1>{path === "profiles" ? "Strategieprofile" : page === 0 ? "Archivübersicht" : pages[page]}</h1>
+          {group.routes.map(route => (
+            <a key={route} href={"#" + route} aria-current={route === paths[page] ? "page" : undefined}>
+              {route === "overview" ? "Archivläufe" : pages[paths.indexOf(route)]}
+            </a>
+          ))}
+        </div>
+        {paths[page] === "overview" ? <Overview drafts={drafts}/>
+          : path === "profiles" ? <Profiles drafts={drafts} save={setDrafts}/>
+          : path === "comparison" ? <SharedResults/>
+          : <Dashboard key={page + path + (tab || "")} page={path === "lab" ? 0 : page} tab={tab} data={data}/>}
+
       </main>
       <nav className="bottom">
-        {[0, 18, 17, 16].map(link)}
+        {groups.slice(0, 4).map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1565,9 +1593,7 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[
-              0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
-            ].map(link)}
+            {groups.map(link)}
           </nav>
         </Modal>
       )}
@@ -5957,6 +5983,105 @@ function ForwardStatus({ data }) {
   );
 }
 
+function SharedResults() {
+  const [report, show] = useState<Comparison>();
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const previous = useRef<Comparison>(undefined);
+  const pending = useRef<AbortController>(undefined);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function refresh() {
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    fail("");
+    try {
+      const [left, right] = await Promise.all(["p21", "p22"].map(async id => {
+        const response = await fetch("/" + id + "/export", {
+          cache: "no-store", redirect: "error", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        return response.json();
+      }));
+      const next = await compareStudies(left, right);
+      if (controller.signal.aborted) return;
+      previous.current = report;
+      show(next);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      fail(e instanceof Error && e.constructor === Error && e.message
+        ? e.message : "Exporte nicht verfügbar oder ungültig. Bitte Anmeldung und Dienste prüfen.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <section>
+        <div className="head">
+          <h2>Gemeinsamer Zeitraum · P21 und P22</h2>
+          <Button className="qp-primary" onClick={refresh} disabled={busy}>
+            {busy ? "Prüfe Exporte …" : report ? "Erneut prüfen" : "Exporte vergleichen"}
+          </Button>
+        </div>
+        <p>Vergleicht Tagesquellen, Funding, Wallet-Gruppen, Fills und beide Kontrollkurven.
+          Die Exporte bleiben nur während der Prüfung im Arbeitsspeicher.</p>
+        {error && <p role="alert">Vergleich gesperrt. {error}</p>}
+        {report && !error && !busy && (
+          <Facts obj={{
+            "Übereinstimmende UTC-Tage": report.count,
+            "P21 · Stand UTC": replayUtc(report.stamps[0]),
+            "P22 · Stand UTC": replayUtc(report.stamps[1]),
+            "P22 · Regeln": report.rules,
+            "Ausführung": "Folgeminute · 100 USD Startkapital pro Zeitraum",
+            "Netto": "Offene Positionen, Gebühren, Slippage, Funding und Betrieb berücksichtigt",
+            "Prüfgrenze": "Keine Rangfolge · Minuten-DD nur bei passender Periodenlänge",
+          }} />
+        )}
+      </section>
+      {report && !error && !busy && report.periods.map(p => {
+        const old = previous.current?.periods.find(v => v.key === p.key);
+        const change = !old ? "Erste Prüfung in dieser Ansicht"
+          : old.dataHash !== p.dataHash ? "Zeitraum oder Quellen geändert · kein direkter Vergleich"
+          : old.curveHash === p.curveHash ? "Kurven unverändert"
+          : "Kurven bei gleichen Quellen geändert · Prüfung erforderlich";
+        const title = p.key === "archive" ? "Archiv" : "Zusatztest · eigenes Kapital";
+        return (
+          <React.Fragment key={p.key}>
+            {replayTable(
+              title + " · " + replayUtc(p.start).slice(0, 10) + " bis " +
+                replayUtc(p.end).slice(0, 10) + " UTC · " + p.days + " Tage",
+              "Identische Kontrollen|Netto|Monat geom.|Max. Tagesend-DD|Max. Minuten-DD|P22-Vorfälle (" + p.rightDays + " Tage)",
+              p.rows, r => [r.rule, pct(r.net), pct(r.monthly), pct(r.closeDD), pct(r.dd), r.gaps],
+            )}
+            <section>
+              <Facts obj={{
+                "P22 · DD-Bremse netto": pct(p.risk.net),
+                "Gegenüber flexibel": num(p.risk.delta * 100, 2) + " Prozentpunkte",
+                "DD-Bremse · Monat geom.": pct(p.risk.monthly),
+                "DD-Bremse · max. Tagesend-DD": pct(p.risk.closeDD),
+                "DD-Bremse · max. Minuten-DD": pct(p.risk.dd),
+                "Reduzierte Einstiege": p.risk.scaled ?? "Für das gemeinsame Fenster unbekannt",
+                "Seit letzter Prüfung": change,
+                ["P21 · Vorfälle über " + p.leftDays + " Tage"]: p.incidents,
+                "P21 · Varianten": p.variants,
+                "Tagesdaten · SHA-256": p.dataHash.slice(0, 16),
+                "P21 · Code / Protokoll": locks.p21.code.slice(0, 12) + " / " + locks.p21.sha.slice(0, 12),
+                "P22 · Code / Protokoll": locks.p22.code.slice(0, 12) + " / " + locks.p22.sha.slice(0, 12),
+              }} />
+              <p>Vorfälle gelten für den jeweiligen Exportzeitraum. Unter 30 Tagen entfällt
+                die Monatsrendite. Walk-forward und Forward-Tests sind separat ausgewiesen.</p>
+            </section>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 function StudyProtocol({ data, p }) {
   return (
     <section>
@@ -6317,6 +6442,7 @@ function RegimeLab() {
           />
         </section>
       )}
+      {tab === "Protokoll" && <SharedResults />}
       {tab === "Protokoll" && (
         <ReplayCheck
           title="Prüfplan und Datenexport"

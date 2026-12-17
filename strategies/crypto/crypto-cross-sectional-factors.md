@@ -74,6 +74,4 @@ Liu, Y., Tsyvinski, A. & Wu, X. (2022). *Common Risk Factors in Cryptocurrency.*
 
 <sub>Made by <a href="https://x.com/MAXdeg0">@MAXdeg0</a> · learn the maths at <a href="https://hft.md">hft.md</a> · educational only, not financial advice</sub>
 
-<sub>🌐 English · [简体中文](../../zh-CN/strategies/crypto/crypto-cross-sectional-factors.md) · [日本語](../../ja/strategies/crypto/crypto-cross-sectional-factors.md)</sub>
-
 </div>
