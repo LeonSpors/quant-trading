@@ -106,6 +106,12 @@ def process(a, b, envelope):
                 account(a[period], left)["series"], account(b[period], right)["series"]
             )
     n = paper["days"]
+    if "stream" in paper["paper"]:
+        code = (ROOT / "p23/stream.py").read_bytes()
+        check(
+            hashlib.sha256(code).hexdigest() == paper["paper"]["stream"]["version"],
+            "paper stream version",
+        )
     if "sourceHash" in paper["paper"]:
         actual = hashlib.sha256(
             json.dumps(sources[:n], separators=(",", ":")).encode()

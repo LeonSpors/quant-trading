@@ -133,6 +133,7 @@ class GatewayTests(unittest.TestCase):
             TemporaryDirectory() as folder,
             patch.dict("os.environ", {"P23_REPORT_DIR": folder}),
         ):
+
             def status(data):
                 path = Path(folder) / "dashboard.json"
                 path.write_text(json.dumps(pack(data)), encoding="utf-8")
@@ -154,6 +155,20 @@ class GatewayTests(unittest.TestCase):
                 if report["days"] > 60:
                     changed = json.loads(json.dumps(report))
                     changed["paper"]["rows"][0]["continuation"]["net"] += 1
+                    self.assertEqual(status(changed), 503)
+
+            if "stream" in report["paper"]:
+                for key, value in (
+                    ("mode", "live"),
+                    ("verifiedMinutes", 0),
+                    ("extra", True),
+                ):
+                    changed = json.loads(json.dumps(report))
+                    changed["paper"]["stream"][key] = value
+                    self.assertEqual(status(changed), 503)
+                if report["days"] > 120:
+                    changed = json.loads(json.dumps(report))
+                    changed["paper"]["rows"][0]["after120"]["net"] += 1
                     self.assertEqual(status(changed), 503)
 
     def test_login_mark(self):
@@ -201,7 +216,10 @@ class GatewayTests(unittest.TestCase):
         self.post()
         for worker, port in (("p21", 8780), ("p22", 8781)):
             path = f"/{worker}/export"
-            with self.subTest(path=path), patch("gateway.app.HTTPConnection") as backend:
+            with (
+                self.subTest(path=path),
+                patch("gateway.app.HTTPConnection") as backend,
+            ):
                 response = backend.return_value.getresponse.return_value
                 response.status = 200
                 response.getheader.return_value = "application/json"
@@ -210,11 +228,16 @@ class GatewayTests(unittest.TestCase):
                 backend.assert_called_once_with(worker, port, timeout=30)
                 backend.return_value.request.assert_called_once_with("GET", path)
                 self.assertEqual(result.status_code, 200)
-                self.assertEqual(result.headers["Content-Disposition"], f"attachment; filename={worker}.json")
+                self.assertEqual(
+                    result.headers["Content-Disposition"],
+                    f"attachment; filename={worker}.json",
+                )
                 self.assertIn("no-store", result.headers["Cache-Control"])
                 self.assertIn("noindex", result.headers["X-Robots-Tag"])
                 response.status = 500
-                self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 502)
+                self.assertEqual(
+                    self.client.get(path, base_url=ORIGIN).status_code, 502
+                )
 
     def test_session_and_logout(self):
         self.assertEqual(self.post(origin="https://invalid.example").status_code, 403)

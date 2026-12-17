@@ -51,6 +51,20 @@ if (report.paper?.rows[0].gross !== undefined) {
       );
     }
   }
+  if (report.paper.stream) {
+    mutations.push((r) => (r.diagnostics.shortCount = r.closed + 1));
+    if (report.archiveDays > 120) {
+      mutations.push(
+        (r) => delete r.after120,
+        (r) => (r.after120.funding += 1),
+      );
+    }
+    const data = JSON.parse(envelope.payload);
+    data.paper.stream.mode = "live";
+    const payload = JSON.stringify(data);
+    const sha256 = createHash("sha256").update(payload).digest("hex");
+    await assert.rejects(engineSnapshot({ payload, sha256 }));
+  }
   for (const change of mutations) {
     const data = JSON.parse(envelope.payload);
     change(data.paper.rows[0]);

@@ -82,6 +82,9 @@ def tick(a, rule, m, ready, item, prior, trend, last):
         trade = a["journal"].pop()
         a["closed"] += 1
         a["realized"] += trade["net"]
+        if trade["side"] < 0:
+            a["shortNet"] += trade["net"]
+            a["shortCount"] += 1
         if trade["net"] > 0:
             a["wins"].append(trade["net"])
             wallet = trade["uid"]
@@ -105,6 +108,8 @@ def diagnostics(a, rule, stats):
         topTwo=sum(wins[:2]),
         topWallet=max(a["positive"].values(), default=0),
         realized=a["realized"],
+        shortNet=a["shortNet"],
+        shortCount=a["shortCount"],
         observedDD=stats["observedDD"],
         halved=a["halved"],
         quartered=a["quartered"],
@@ -117,7 +122,7 @@ class PaperBook:
 
     def __init__(self):
         self.accounts = {}
-        self.boundary = {30: {}, 60: {}}
+        self.boundary = {30: {}, 60: {}, 120: {}}
         for eur in CAPITALS:
             initial = float(eur * USD_PER_EUR)
             for rule, account in book(STRATEGIES)["accounts"].items():
@@ -128,6 +133,8 @@ class PaperBook:
                     wins=[],
                     positive={},
                     realized=0,
+                    shortNet=0,
+                    shortCount=0,
                     gapRuns=0,
                     lastGap=-2,
                 )
@@ -174,6 +181,10 @@ class PaperBook:
             if days > 60:
                 stats["continuation"] = window(
                     stats, self.boundary[60][eur, rule], series[60:]
+                )
+            if days > 120:
+                stats["after120"] = window(
+                    stats, self.boundary[120][eur, rule], series[120:]
                 )
             rows.append(
                 dict(
