@@ -18,6 +18,7 @@ from flask_sock import Sock
 
 DIST = Path(__file__).parent / "ui" / "dist"
 PAGES = {
+    "/p21",
     "/",
     "/mission.html",
     "/market.html",
@@ -41,6 +42,10 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/p22/data": ("p22", 8781, "/p22/data"),
+    "/p22/export": ("p22", 8781, "/p22/export"),
+    "/p21/data": ("p21", 8780, "/p21/data"),
+    "/p21/export": ("p21", 8780, "/p21/export"),
     "/selection": ("selection", 8778, "/selection"),
     "/regime": ("regime", 8779, "/regime"),
     "/trailing": ("trailing", 8777, "/trailing"),
@@ -79,9 +84,10 @@ def fetch(path):
     if path in PAGES:
         return send_from_directory(DIST, "index.html")
     host, port, target = ROUTES[path]
-    conn = HTTPConnection(
-        host, port, timeout=2 if path in ("/discovery", "/smart", "/backtest", "/mirror") else 10
-    )
+    timeout = 2 if path in ("/discovery", "/smart", "/backtest", "/mirror") else 10
+    if path in ("/p21/export", "/p22/export"):
+        timeout = 30
+    conn = HTTPConnection(host, port, timeout=timeout)
     try:
         conn.request("GET", target)
         upstream = conn.getresponse()
@@ -89,6 +95,8 @@ def fetch(path):
             return "", 502
         data = upstream.read()
         result = Response(data, content_type=upstream.getheader("Content-Type"))
+        if path in ("/p21/export", "/p22/export"):
+            result.headers["Content-Disposition"] = f"attachment; filename={path.split('/')[1]}.json"
         if path == "/risk-trades":
             result.headers["Content-Disposition"] = "attachment; filename=risk-trades.jsonl"
         if path == "/journal":
@@ -175,6 +183,90 @@ def review_loop():
             continue
 
 
+def valid_archive(report):
+    # Reject raw exports or a journal accidentally copied to the report directory.
+    keys = {
+        "schema",
+        "version",
+        "inputHash",
+        "days",
+        "start",
+        "signals",
+        "confirmed",
+        "missing",
+        "fills",
+        "accounts",
+    }
+    fields = {
+        "series",
+        "minuteDD",
+        "gross",
+        "fees",
+        "slip",
+        "funding",
+        "operations",
+        "exposedMinutes",
+        "missed",
+        "scaled",
+        "closed",
+        "open",
+    }
+    if "paper" in report:
+        paper = report["paper"]
+        if (
+            set(paper) != {"version", "usdPerEUR", "rows"}
+            or not re.fullmatch("[0-9a-f]{64}", paper["version"])
+            or paper["usdPerEUR"] != 1.1593
+        ):
+            return False
+        expected = {
+            (eur, rule)
+            for eur in (180, 200)
+            for rule in ("Flexibel", "Wallet-Limit", "DD-Bremse")
+        }
+        numeric = {"net", "dailyDD", "closed", "open", "scaled", "exposedMinutes"}
+        for row in paper["rows"]:
+            if (
+                set(row) != numeric | {"eur", "rule"}
+                or (row["eur"], row["rule"]) not in expected
+            ):
+                return False
+            if any(type(row[k]) not in (int, float) for k in numeric):
+                return False
+            expected.remove((row["eur"], row["rule"]))
+        if expected:
+            return False
+        report = {k: v for k, v in report.items() if k != "paper"}
+    if set(report) != keys or report["schema"] != "p23.archive.v1":
+        return False
+    if not all(
+        re.fullmatch("[0-9a-f]{64}", report[k]) for k in ("version", "inputHash")
+    ):
+        return False
+    if not all(
+        type(report[k]) is int
+        for k in keys - {"schema", "version", "inputHash", "accounts"}
+    ):
+        return False
+    if not 1 <= report["days"] <= 365 or set(report["accounts"]) != {
+        "Flexibel",
+        "DD-Bremse",
+        "Bestätigung 2×",
+    }:
+        return False
+    for account in report["accounts"].values():
+        if set(account) != fields or not isinstance(account["series"], list):
+            return False
+        if len(account["series"]) != report["days"] + 1:
+            return False
+        values = [account[k] for k in fields - {"series", "minuteDD"}]
+        if account["minuteDD"] is not None:
+            values.append(account["minuteDD"])
+        if any(type(x) not in (int, float) for x in values + account["series"]):
+            return False
+    return True
+
+
 def create_app(verifier=None, host=None):
     host = host or os.environ["PRIVATE_HOST"]
     if not re.fullmatch(r"[a-z0-9.-]+", host):
@@ -234,7 +326,7 @@ def create_app(verifier=None, host=None):
                 attempts.popleft()
             if len(attempts) >= 10:
                 return LOGIN.replace(
-                    "{{error}}", "Bitte spÃ¤ter erneut versuchen."
+                    "{{error}}", "Bitte später erneut versuchen."
                 ), 429
             attempts.append(now)
             if not hmac.compare_digest(
@@ -334,6 +426,38 @@ def create_app(verifier=None, host=None):
         finally:
             conn.close()
 
+    @app.get("/p23/data")
+    def archive_report():
+        folder = os.environ.get("P23_REPORT_DIR")
+        if not folder:
+            return "", 404
+        try:
+            path = Path(folder) / "dashboard.json"
+            if path.is_symlink() or not path.is_file():
+                return "", 503
+            with path.open("rb") as stream:
+                raw = stream.read(131073)
+            if len(raw) > 131072:
+                return "", 503
+            envelope = json.loads(raw)
+            payload = envelope["payload"]
+            if (
+                set(envelope) != {"payload", "sha256"}
+                or hashlib.sha256(payload.encode()).hexdigest() != envelope["sha256"]
+                or not valid_archive(json.loads(payload))
+            ):
+                return "", 503
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+        ):
+            return "", 503
+        return Response(raw, mimetype="application/json")
+
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")
     def resource(path):
@@ -347,7 +471,7 @@ def create_app(verifier=None, host=None):
             "icon512.png",
         }:
             return send_from_directory(DIST, path)
-        if key not in ROUTES:
+        if key not in ROUTES and key not in PAGES:
             return "", 404
         return fetch(key)
 

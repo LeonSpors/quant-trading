@@ -150,6 +150,48 @@ services:
       interval: 15s
       timeout: 6s
       retries: 3
+  p22:
+    build:
+      context: ./code
+      dockerfile: P22.Dockerfile
+    restart: unless-stopped
+    mem_limit: 1350m
+    cpus: 0.35
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    volumes:
+      - p22_archive:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8781/health',timeout=4).read()"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+  p21:
+    build:
+      context: ./code
+      dockerfile: P21.Dockerfile
+    restart: unless-stopped
+    mem_limit: 1400m
+    cpus: 0.45
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    volumes:
+      - p21_archive:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8780/health',timeout=4).read()"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
   regime:
     build:
       context: ./code
@@ -252,6 +294,8 @@ services:
       traefik.http.middlewares.quant-privacy.headers.customresponseheaders.Cache-Control: "private, no-store, max-age=0"
       traefik.http.services.quant-private.loadbalancer.server.port: "8080"
 volumes:
+  p22_archive:
+  p21_archive:
   intelligence_data:
   discovery_data:
   selection_data:

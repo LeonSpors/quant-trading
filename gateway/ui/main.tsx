@@ -1,3 +1,5 @@
+import { compareStudies, type Comparison } from "./comparison";
+import locks from "./protocols.json" with { type: "json" };
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,6 +17,8 @@ import {
 } from "@tanstack/react-table";
 import {
   LayoutDashboard,
+  ChartNoAxesColumnIncreasing,
+  Plus,
   Wallet,
   Layers,
   Activity,
@@ -22,9 +26,7 @@ import {
   ArrowLeftRight,
   ShieldCheck,
   Server,
-  Settings,
   ChartColumnIncreasing,
-  Lightbulb,
   LogOut,
   ChevronDown,
   Info,
@@ -44,16 +46,18 @@ import { Button } from "./button";
 import "@fontsource-variable/geist/index.css";
 import "@fontsource-variable/geist-mono/index.css";
 import "./style.css";
+import { groups, type Revision } from "./platform";
+import { Overview, Profiles } from "./workspace";
 
 const pages = [
   "Übersicht",
   "Portfolios",
-  "Strategien",
+  "Handelsregeln",
   "Märkte",
-  "Forschung",
+  "Kandidaten",
   "Ausführung",
-  "Risiko",
-  "System",
+  "Portfoliorisiko",
+  "Dienste",
   "Einstellungen",
   "Profitability",
   "Intelligence",
@@ -65,27 +69,9 @@ const pages = [
   "Trailing",
   "Einstiege",
   "Marktphasen",
-];
-const icons = [
-  LayoutDashboard,
-  Wallet,
-  Layers,
-  Activity,
-  FlaskConical,
-  ArrowLeftRight,
-  ShieldCheck,
-  Server,
-  Settings,
-  ChartColumnIncreasing,
-  Lightbulb,
-  Radio,
-  TrendingDown,
-  FlaskConical,
-  ArrowLeftRight,
-  ShieldCheck,
-  Activity,
-  Target,
-  Layers,
+  "Paper-Konten",
+  "Profile",
+  "Vergleich",
 ];
 const paths = [
   "overview",
@@ -107,6 +93,9 @@ const paths = [
   "trailing",
   "selection",
   "regime",
+  "lab",
+  "profiles",
+  "comparison",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -115,10 +104,16 @@ const aliases = {
   "/research.html": "research",
   "/single": "strategies/Einzelkonto",
 };
-const route = () =>
-  decodeURIComponent(
+const route = () => {
+  const path = decodeURIComponent(
     location.hash.slice(1) || aliases[location.pathname] || "overview",
   ).split("/");
+  if (location.pathname === "/p21" || path[0] === "p21") {
+    history.replaceState(null, "", "/#selection");
+    return ["selection"];
+  }
+  return path;
+};
 const cash = (x, n = 2) => (Number.isFinite(x) ? num(x, n) + " $" : "—");
 const num = (x, n = 2) =>
   Number.isFinite(x)
@@ -163,10 +158,11 @@ const keys = [
   "/discovery",
   "/smart",
 ];
-function useFeed() {
+function useFeed(enabled: boolean) {
   const [data, set] = useState<any>({}),
     [live, status] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let stopped = false,
       ws: WebSocket,
       timer,
@@ -231,8 +227,9 @@ function useFeed() {
       clearTimeout(timer);
       clearTimeout(watch);
       ws.close();
+      status(false);
     };
-  }, []);
+  }, [enabled]);
   return { data, live };
 }
 function Spark({ values }) {
@@ -1481,29 +1478,46 @@ function Dashboard({ page, tab, data }) {
 
 function App() {
   const [[path, tab], go] = useState(route),
-    [menu, toggle] = useState(false);
-  const { data, live } = useFeed();
+    [menu, toggle] = useState(false),
+    [searching, openSearch] = useState(false),
+    [term, find] = useState("");
   const page = Math.max(paths.indexOf(path), 0);
+  const localView = ["overview", "profiles", "comparison"].includes(paths[page]);
+  const { data, live } = useFeed(!localView);
   useEffect(() => {
     const on = () => {
       go(route());
       toggle(false);
       window.scrollTo(0, 0);
     };
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openSearch(true);
+      }
+    };
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    window.addEventListener("keydown", shortcut);
+    return () => {
+      window.removeEventListener("hashchange", on);
+      window.removeEventListener("keydown", shortcut);
+    };
   }, []);
-  const link = (i) => {
-    const Icon = icons[i];
+  const [drafts, setDrafts] = useState<Revision[]>([]);
+  const group = groups.find(item => item.routes.includes(paths[page])) ?? groups[0];
+  const link = (item: typeof group, i: number) => {
+    const Icon = [LayoutDashboard, Wallet, Layers, FlaskConical, Activity, ShieldCheck, Server][i];
     return (
       <a
-        key={i}
-        href={"#" + paths[i]}
-        aria-current={page === i ? "page" : undefined}
+        key={item.title}
+        title={item.title}
+        aria-label={item.title}
+        href={"#" + item.routes[0]}
+        aria-current={item === group ? "page" : undefined}
         onClick={() => toggle(false)}
       >
-        <Icon size={18} />
-        {pages[i]}
+        <Icon size={19} />
+        <span>{item.title}</span>
       </a>
     );
   };
@@ -1515,42 +1529,62 @@ function App() {
   return (
     <>
       <aside>
-        <div className="brand">
-          <img width="30" height="30" src="/icon192.png" />
-          Quant
-        </div>
+        <a className="brand" href="#overview" aria-label="Quant · Startseite">
+          <ChartNoAxesColumnIncreasing strokeWidth={3} size={24}/>
+        </a>
         <nav>
-          {[
-            0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
-          ].map(link)}
+          {groups.map(link)}
         </nav>
         <form action="/logout" method="post">
-          <Button variant="ghost">
+          <Button variant="ghost" title="Abmelden" aria-label="Abmelden">
             <LogOut size={17} />
-            Abmelden
           </Button>
         </form>
       </aside>
       <main>
         <header>
-          <h1>{pages[page]}</h1>
+          <div className="qp-crumb"><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
+            {localView ? <strong>{path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
             <strong className={live && !stale ? "up" : "warn"}>
               <Radio size={15} />
               {!live ? "Verbinden" : stale ? "Prüfen" : "Live"}
-            </strong>
+            </strong>}
+          </div>
+          <div className="qp-quick">
+            <button title="Suche (Strg+K)" aria-label="Suche" onClick={() => openSearch(true)}><Search size={16}/></button>
+            <a href="#comparison" aria-label="Vergleich"><ShieldCheck size={16}/><span>Vergleich</span></a>
+            <a href="#profiles" aria-label="Profil bearbeiten"><Plus size={16}/><span>Strategieprofil</span></a>
           </div>
         </header>
-        <Dashboard
-          key={page + path + (tab || "")}
-          page={page}
-          tab={tab}
-          data={data}
-        />
+        {searching && <Modal title="Bereich suchen" close={() => {openSearch(false); find("")}}>
+          <input className="qp-query" aria-label="Bereich suchen" autoFocus placeholder="Name oder Bereich …"
+            value={term} onChange={e => find(e.target.value)}/>
+          <div className="qp-hits">
+            {groups.flatMap(item => item.routes.map(route => {
+              const name = item.title + " / " + pages[paths.indexOf(route)];
+              return name.toLowerCase().includes(term.trim().toLowerCase()) &&
+                <a key={route} href={"#" + route} onClick={() => {openSearch(false); find("")}}>{name}</a>;
+            }))}
+          </div>
+        </Modal>}
+        <div className="qp-routes" role="navigation" aria-label={group.title}>
+          <h1>{path === "profiles" ? "Strategieprofile" : page === 0 ? "Archivübersicht" : pages[page]}</h1>
+          {group.routes.map(route => (
+            <a key={route} href={"#" + route} aria-current={route === paths[page] ? "page" : undefined}>
+              {route === "overview" ? "Archivläufe" : pages[paths.indexOf(route)]}
+            </a>
+          ))}
+        </div>
+        {paths[page] === "overview" ? <Overview drafts={drafts}/>
+          : path === "profiles" ? <Profiles drafts={drafts} save={setDrafts}/>
+          : path === "comparison" ? <SharedResults/>
+          : <Dashboard key={page + path + (tab || "")} page={path === "lab" ? 0 : page} tab={tab} data={data}/>}
+
       </main>
       <nav className="bottom">
-        {[0, 18, 17, 16].map(link)}
+        {groups.slice(0, 4).map(link)}
         <button aria-expanded={menu} onClick={() => toggle(!menu)}>
           <MoreHorizontal size={19} />
           Mehr
@@ -1559,9 +1593,7 @@ function App() {
       {menu && (
         <Modal title="Menü" close={() => toggle(false)}>
           <nav>
-            {[
-              0, 18, 17, 16, 15, 14, 13, 12, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8,
-            ].map(link)}
+            {groups.map(link)}
           </nav>
         </Modal>
       )}
@@ -3079,6 +3111,431 @@ function SmartMoney({ data: d, budget }) {
   );
 }
 
+function Validation({ view, title }) {
+  const [study, setStudy] = useState<any>(null);
+  const [failed, fail] = useState(false);
+  const [period, choose] = useState("archive");
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer;
+    async function poll() {
+      try {
+        const res = await fetch("/p22/data", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (res.redirected) return location.replace("/login");
+        if (!res.ok) throw Error();
+        setStudy(await res.json());
+        fail(false);
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!study)
+    return (
+      <section>
+        {failed
+          ? "Validierung nicht erreichbar · erneuter Abruf in 30 Sekunden"
+          : "Lade Validierung …"}
+      </section>
+    );
+  const d = study,
+    a = d[period],
+    check = d.comparison;
+  const periods = !["coverage", "walk", "wallets", "plan", "forward"].includes(
+    view,
+  );
+  const mismatch = check?.different || check?.checks.some((r) => r.different);
+  return (
+    <>
+      <section>
+        <div className="head">
+          <h2>{title}</h2>
+          {periods && (
+            <select
+              aria-label="Validierungszeitraum"
+              value={period}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="archive">
+                Archivjahr · {d.archive?.days ?? 0} / 365 Tage
+              </option>
+              <option value="extra">
+                Zusatztest · {d.extra?.days ?? 0} / 27 Tage
+              </option>
+            </select>
+          )}
+        </div>
+        <Facts
+          obj={{
+            Quelle: "Hyperliquid · separate Paper-Konten",
+            Stand: date(d.stamp),
+            Import: d.days + " / 392 Tage",
+            Signale: periods ? a?.signals : undefined,
+            Bestätigt: periods ? a?.confirmed : undefined,
+          }}
+        />
+        <progress max={392} value={d.days} />
+        {failed && (
+          <p className="down">
+            Aktualisierung fehlgeschlagen. Letzter empfangener Stand.
+          </p>
+        )}
+        {d.error && <p className="down">{d.error}</p>}
+        {mismatch ? (
+          <p className="down">
+            Abweichung bei Quellen oder Kontrollkurven. Details unter
+            Marktphasen → Protokoll.
+          </p>
+        ) : null}
+        {periods &&
+          (!a ? (
+            <p>Für diesen Zeitraum liegen noch keine Daten vor.</p>
+          ) : (
+            <p>
+              Zwischenstand ohne Rangfolge. Offene Positionen werden zum letzten
+              verfügbaren Kurs bewertet.
+            </p>
+          ))}
+      </section>
+      {(!periods || a) && (
+        <ValidationTables key={period} d={d} a={a} view={view} />
+      )}
+    </>
+  );
+}
+
+function ValidationTables({ d, a, view }) {
+  const check = d.comparison,
+    f = d.forward;
+  const base = "Bestätigung 2×",
+    flex = "Flexibel";
+  const results = (title, rows) =>
+    replayTable(
+      title,
+      "Regel|Verlauf|Netto|Monat geom.|Max. DD|Abschlüsse|Offen|Reduziert|Datenvorfälle",
+      rows,
+      (r) => [
+        r.rule,
+        <Spark values={r.series} />,
+        pct(r.net),
+        pct(r.monthly),
+        pct(r.dd),
+        r.trades,
+        r.open,
+        r.scaled,
+        r.gaps,
+      ],
+    );
+  const selected = (names) => a.rows.filter((r) => names.includes(r.rule));
+  const groups = (title, items) =>
+    replayTable(
+      title,
+      "Gruppe|Abschlüsse|Gewinner|Netto vor Betrieb",
+      items,
+      (r) => [r.name, r.trades, r.wins, cash(r.net)],
+    );
+  const analysis = a?.analysis[flex];
+  const day = (ms) => replayUtc(ms).slice(0, 10);
+  if (view === "coverage")
+    return (
+      <>
+        {d.days > 0 &&
+          replayTable(
+            "Archiv · Minuten je Coin",
+            "Coin|Andere Märkte aktiv|Gesamtes Archiv ohne Fills|Volumen null",
+            entries(d.coverage),
+            (r) => [r.name, r.other, r.silent, r.zero],
+          )}
+        <section>
+          Geprüft werden sämtliche Märkte der jeweiligen Originaldatei. Eine
+          Minute ohne Fill belegt keinen Handelsstillstand. Märkte mit fehlenden
+          Beobachtungen bleiben ungeklärt. Es werden keine Preise ergänzt.
+        </section>
+      </>
+    );
+  if (view === "walk") {
+    const tests = d.blocks.filter((b) => b.train);
+    const valid = tests.filter((b) => b.train.rule);
+    const chosen = (b) => b.daily.find((x) => x.rule === b.train.rule);
+    return (
+      <>
+        <section>
+          <Facts
+            obj={{
+              "30-Tage-Blöcke": d.blocks.length + " / 11",
+              Prüffenster: tests.length + " / 9",
+              "Mit Regel": valid.length,
+              Positiv: valid.length
+                ? valid.filter((b) => chosen(b).net > 0).length
+                : "—",
+              Auswahl:
+                "Nach 30 Tagen Vorlauf zählen jeweils die letzten zwei vollständigen Blöcke. Rendite beider Blöcke abzüglich des größeren Drawdowns. Je Test 100 USD Startkapital.",
+            }}
+          />
+        </section>
+        {replayTable(
+          "Nur nachfolgende Zeiträume · UTC",
+          "Training ab|Test ab|Regel|Test netto|Flexibel|Max. DD|Trades|Vorfälle",
+          tests,
+          (b) => {
+            const r = chosen(b);
+            return [
+              day(b.train.start),
+              day(b.start),
+              b.train.rule ?? "Keine Abschlüsse",
+              pct(r?.net),
+              pct(b.daily.find((x) => x.rule === flex)?.net),
+              pct(r?.dd),
+              r?.trades ?? "—",
+              r?.gaps ?? "—",
+            ];
+          },
+        )}
+      </>
+    );
+  }
+  if (view === "wallets")
+    return (
+      <>
+        {replayTable(
+          "Gleicher Start und Hebel · je 30 Tage",
+          "Start UTC|Wallets fix|Täglich netto|Fix netto|DD täglich|DD fix|Abschlüsse täglich / fix|Vorfälle täglich / fix",
+          d.blocks,
+          (b) => {
+            const daily = b.daily.find((x) => x.rule === flex),
+              fixed = b.fixed.find((x) => x.rule === flex);
+            return [
+              day(b.start),
+              b.wallets,
+              pct(daily.net),
+              pct(fixed.net),
+              pct(daily.dd),
+              pct(fixed.dd),
+              daily.trades + " / " + fixed.trades,
+              daily.gaps + " / " + fixed.gaps,
+            ];
+          },
+        )}
+        <section>
+          Ab Tag 31 startet alle 30 Tage ein neues Kontopaar. Die feste Gruppe
+          behält ihre Wallets vom ersten Tag. Die tägliche Auswahl basiert
+          ausschließlich auf vorherigen Tagen.
+        </section>
+      </>
+    );
+  if (view === "plan")
+    return (
+      <>
+        <section>
+          <a className="smart-link" href="/p22/export" download="p22.json">
+            Prüfplan, Tagesquellen und Journale · JSON ↓
+          </a>
+          <Facts
+            obj={{
+              Protokoll: d.protocol.sha.slice(0, 16),
+              Archiv: d.protocol.plan.source.slice(0, 16),
+              "Geprüfte Fill-Zeilen": num(d.fills, 0),
+              "Abgeglichene Tagesquellen": check?.days ?? "Ausstehend",
+              "Abweichungen der Tagesquellen": check?.different,
+              Regeln:
+                "5 Minuten Bestätigung · 50 % Kapital · 5 % Trailing · bis 7 Tage · Folgeminute",
+              Prüfziel:
+                "6,18 % geometrisch pro Monat bei unter 20 % Drawdown. Keine automatische Freigabe.",
+              Datenvorfälle:
+                "Fehlende Bestätigung, Lücken bei offenen Positionen und betroffene Einstiegsminuten. Die Gruppen können sich überschneiden.",
+              Kosten:
+                "0,045 % Gebühr und ab 0,04 % Slippage pro Seite, Funding und 12 USD pro Jahr. Ergebnisse unter 30 Tagen ohne Monatswert.",
+            }}
+          />
+        </section>
+        {replayTable(
+          "Tagesstände gegen bestehende Nachrechnung",
+          "Zeitraum|Regel|Geprüfte Tage|Abweichungen",
+          check?.checks,
+          (x) => [
+            x.period === "archive" ? "Archiv" : "Zusatztest",
+            x.rule,
+            x.days,
+            x.different,
+          ],
+        )}
+      </>
+    );
+  if (view === "forward")
+    return (
+      <>
+        <section>
+          <Facts
+            obj={{
+              Status: f?.result
+                ? "Abgeschlossen"
+                : f
+                  ? "Versiegelt"
+                  : "Start nach 365 Archivtagen und 27 Zusatztagen zum nächsten UTC-Tageswechsel",
+              Start: date(f?.start),
+              Ende: date(f?.end),
+              Tage: (f?.days ?? 0) + " / 30",
+              "Beobachtete Wallets": f?.pool,
+              "Feste Kontrolle": f?.fixed,
+              Prüfsumme: f?.hash?.slice(0, 16),
+              Auswahl:
+                "Tägliche Neubewertung innerhalb eines vorab festgelegten Pools von bis zu 24 Wallets. Nur verfügbare Vortage der letzten 30 Tage zählen. Keine nachträgliche Ergänzung der Zeit zwischen Archiv und Test.",
+              Daten:
+                "Öffentliche Fills in 15-Minuten-Fenstern, Minutenkerzen und Funding. Ergebnisse erst nach Testende.",
+            }}
+          />
+          <progress max={30} value={f?.days ?? 0} />
+        </section>
+        {f?.result && (
+          <>
+            {results("Tägliche Auswahl", f.result.rows)}
+            {results("Feste Auswahl", f.control.rows)}
+          </>
+        )}
+      </>
+    );
+
+  if (view === "concentration") {
+    const panels = [
+      { name: "Flexibel", value: analysis },
+      { name: "Wallet-Limit", value: a.analysis["Wallet-Limit"] },
+      { name: base, value: a.analysis[base] },
+    ];
+    if (check && a === d.archive)
+      panels.push({
+        name: "Bestandslauf 2× · " + check.archiveDays + " Tage",
+        value: check.analysis,
+      });
+    return (
+      <>
+        {replayTable(
+          "Geschlossene Trades vor Betrieb",
+          "Konto|Netto|Zwei größte Gewinne|Anteil an Gewinnen|Restbetrag",
+          panels.filter((x) => x.value.groups.wallet?.length),
+          (x) => [
+            x.name,
+            cash(x.value.net),
+            cash(x.value.top),
+            pct(x.value.share),
+            cash(x.value.remaining),
+          ],
+        )}
+        {replayTable(
+          "Größte Gewinne · Flexibel",
+          "Tag UTC|Coin|Richtung|Wallet|Netto",
+          analysis.winners,
+          (r) => [
+            day(r.end * 60000),
+            r.coin,
+            r.side,
+            r.wallet.slice(0, 8),
+            cash(r.net),
+          ],
+        )}
+        <section>
+          Der Anteil bezieht sich auf die Summe der positiven Trades. Der
+          Restbetrag ist eine Aufschlüsselung des Ergebnisses. Spätere
+          Positionen bleiben dabei unverändert.
+        </section>
+      </>
+    );
+  }
+  if (view === "cap")
+    return (
+      <>
+        {results(
+          "Folgeeinstieg derselben Wallet innerhalb von 30 Tagen · halbe Größe",
+          selected([flex, "Wallet-Limit"]),
+        )}
+        {groups(
+          "Beiträge mit Wallet-Limit",
+          a.analysis["Wallet-Limit"].groups.wallet,
+        )}
+        {groups("Beiträge ohne Limit · Flexibel", analysis.groups.wallet)}
+      </>
+    );
+  if (view === "phase")
+    return (
+      <>
+        {groups("BTC-Phase bei Einstieg · Flexibel", analysis.groups.phase)}
+        {groups("Richtung · Flexibel", analysis.groups.side)}
+        {results(
+          "Separate Konten nach Richtung",
+          selected([flex, "Nur Long", "Nur Short"]),
+        )}
+        <section>
+          Der Trend vergleicht den letzten abgeschlossenen BTC-Tag mit dem Stand
+          sieben Tage zuvor. Ab 5 % Tagesbewegung, bei Gleichstand oder zu
+          kurzer Historie gilt die neutrale Stufe.
+        </section>
+      </>
+    );
+  if (view === "coin")
+    return (
+      <>
+        {groups("Coin-Beiträge · Flexibel", analysis.groups.coin)}
+        {results(
+          "Je Coin ein vollständiger Lauf ohne diesen Markt",
+          a.rows.filter((r) => r.rule === flex || r.rule.startsWith("Ohne ")),
+        )}
+        <section>
+          Nach einem ausgelassenen Signal können andere Einstiege folgen. Der
+          BTC-Trend dient allen Konten als Marktindikator.
+        </section>
+      </>
+    );
+  if (view === "cash")
+    return (
+      <>
+        {results(
+          "Flexibel mit und ohne 50 USD Reserve",
+          selected([flex, "50 % Cash"]),
+        )}
+        <section>
+          50 USD bleiben unverzinst. Nur das zweite Teilkonto handelt. Rendite
+          und Drawdown beziehen sich auf das Gesamtvermögen. Betriebskosten
+          fallen einmal an.
+        </section>
+      </>
+    );
+  if (view === "brake")
+    return (
+      <>
+        {results(
+          "Reduzierte Einstiege nach Verlusten",
+          selected([flex, "DD-Bremse"]),
+        )}
+        <section>
+          Ab 10 % Rückgang vom bisherigen Höchststand halbiert sich die Größe
+          neuer Positionen. Ab 15 % gilt ein Viertel. Bestehende Positionen
+          behalten ihre Größe.
+        </section>
+      </>
+    );
+  return (
+    <>
+      {results(
+        "Bestätigte Einstiege · je 100 USD Startkapital",
+        selected([base, flex, "Wallet-Limit", "DD-Bremse", "50 % Cash"]),
+      )}
+      <section>
+        Flexibel nutzt 2× beim ersten bestätigten Signal in BTC-Trendrichtung,
+        sonst 1×. Die Spalte „Reduziert“ zählt zusätzliche Kürzungen durch
+        Wallet-Limit oder Drawdown.
+      </section>
+    </>
+  );
+}
+
 function Backtesting({ live }) {
   const [d, show] = useState<any>(null),
     [tab, set] = useState("Übersicht"),
@@ -3313,6 +3770,12 @@ function Backtesting({ live }) {
           />
         </>
       )}
+      {tab === "Data Center" && (
+        <ReplayCheck
+          title="Archivabdeckung und Liquidität"
+          component={FillCoverage}
+        />
+      )}
       {tab === "Replay" &&
         (r ? (
           <>
@@ -3532,6 +3995,15 @@ function Backtesting({ live }) {
               ];
             },
           )}
+        />
+      )}
+      {tab === "Data Center" && (
+        <Validation view="coverage" title="Minuten ohne Ausführung" />
+      )}
+      {tab === "Validierung" && (
+        <Validation
+          view="walk"
+          title="Walk-forward · 60 Tage Auswahl, 30 Tage Prüfung"
         />
       )}
     </>
@@ -3875,6 +4347,13 @@ function CopyReplay() {
             )}
         </>
       )}
+      {tab === "Blindtest" && (
+        <ReplayCheck
+          title="Feste und täglich aktualisierte Wallets"
+          component={WalletControls}
+          periods={false}
+        />
+      )}
       {tab === "Daten" && (
         <section>
           <h2>Ausführung und Datenqualität</h2>
@@ -3930,6 +4409,12 @@ function CopyReplay() {
             CC BY 4.0
           </a>
         </section>
+      )}
+      {tab === "Blindtest" && (
+        <Validation
+          view="wallets"
+          title="Flexibler Hebel · tägliche und feste Auswahl"
+        />
       )}
     </>
   );
@@ -4352,6 +4837,21 @@ function RiskLab() {
           )}
         </>
       )}
+      {tab === "Trader" && (
+        <ReplayCheck
+          title="Ergebnisbeiträge und Wallet-Ausschlüsse"
+          component={TradeAttribution}
+        />
+      )}
+      {tab === "Trader" && (
+        <Validation view="cap" title="Wiederholte Wallet-Einstiege" />
+      )}
+      {tab === "Risiko" && (
+        <Validation
+          view="concentration"
+          title="Abhängigkeit von Einzelgewinnen"
+        />
+      )}
     </>
   );
 }
@@ -4587,6 +5087,9 @@ function Trailing() {
           }
         />
       )}
+      {tab === "Stop-Journal" && (
+        <ReplayCheck title="Stopps im Tickvergleich" component={StopAudit} />
+      )}
       {tab === "Risiko" &&
         (chosen.mc ? (
           <Grid
@@ -4683,6 +5186,9 @@ function Trailing() {
             CC BY 4.0
           </a>
         </section>
+      )}
+      {tab === "Risiko" && (
+        <Validation view="brake" title="Positionsgröße bei Drawdown" />
       )}
     </>
   );
@@ -4906,6 +5412,12 @@ function SelectionLab() {
           </section>
         </>
       )}
+      {tab === "Vergleich" && (
+        <ReplayCheck
+          title="Referenz und Bestätigung nach Hebel"
+          component={EntryComparison}
+        />
+      )}
       {tab === "Kosten" && (
         <Grid
           key={key}
@@ -4921,8 +5433,20 @@ function SelectionLab() {
           ])}
         />
       )}
+      {tab === "Kosten" && (
+        <ReplayCheck
+          title="Kosten je Regel und Abschluss"
+          component={CostBreakdown}
+        />
+      )}
       {tab === "Zufall" && random(a)}
       {tab === "Ausfälle" && audit(a)}
+      {tab === "Ausfälle" && (
+        <ReplayCheck
+          title="Gemeinsame und blockierte Einstiege"
+          component={SignalAudit}
+        />
+      )}
       {tab === "Forward-Test" && (
         <>
           <section>
@@ -4986,7 +5510,616 @@ function SelectionLab() {
           />
         </section>
       )}
+      {tab === "Vergleich" && (
+        <Validation view="flex" title="Flexibler Hebel im Vergleich" />
+      )}
     </>
+  );
+}
+
+function ReplayCheck({ title, component: Content, periods = true }) {
+  const [data, show] = useState<any>(null);
+  const [failed, fail] = useState(false);
+  const [period, choose] = useState("archive");
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer;
+    async function poll() {
+      try {
+        const res = await fetch("/p21/data", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (res.redirected) return location.replace("/login");
+        if (!res.ok) throw Error();
+        show(await res.json());
+        fail(false);
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 30000);
+    }
+    poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!data)
+    return (
+      <section>
+        {failed
+          ? "Archivprüfung nicht erreichbar. Erneuter Abruf in 30 Sekunden."
+          : "Lade Archivprüfung …"}
+      </section>
+    );
+  const p = data.protocol.plan;
+  const a = data[period];
+  return (
+    <>
+      <section>
+        <div className="head">
+          <h2>{title} · Hyperliquid</h2>
+          {periods && (
+            <select
+              aria-label="Zeitraum der Nachrechnung"
+              value={period}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="archive">
+                Archivjahr · {data.days} / {p.days} Tage
+              </option>
+              <option value="extra">
+                Zusatztest · {data.extra?.days ?? 0} / 27 Tage
+              </option>
+            </select>
+          )}
+        </div>
+        {periods && (
+          <Facts
+            obj={{
+              Ausführung: "Folgeminute · Paper",
+              Stand: date(data.stamp),
+              Bewertung: a?.decision ?? "Wartet auf Originaldaten",
+            }}
+          />
+        )}
+        {failed && (
+          <p className="down">
+            Verbindung unterbrochen. Der letzte Stand bleibt sichtbar.
+          </p>
+        )}
+        {data.error && <p className="down">{data.error}</p>}
+        {data.baselineError && (
+          <p className="warn">
+            Bestehende Vergleichskurven konnten nicht aktualisiert werden.
+          </p>
+        )}
+      </section>
+      {(!periods || a) && (
+        <Content key={period} data={data} p={p} a={a} period={period} />
+      )}
+    </>
+  );
+}
+
+const replayUtc = (ms) =>
+  ms == null ? "—" : new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+const replayTable = (title, labels, rows, fn) =>
+  rows?.length ? (
+    <Grid title={title} labels={labels} rows={rowsOf(rows, fn)} limit={16} />
+  ) : (
+    <section className="empty">{title} · Noch keine Beobachtungen</section>
+  );
+const replayResults = (title, rows) =>
+  replayTable(
+    title,
+    "Regel|Verlauf|Netto|Monat geom.|Max. DD|Abschlüsse|Bewertung",
+    rows,
+    (r) => [
+      r.rule,
+      <Spark values={r.series} />,
+      pct(r.net),
+      pct(r.monthly),
+      pct(r.dd),
+      r.trades,
+      r.status ?? "—",
+    ],
+  );
+
+function EntryComparison({ data, p, a, period }) {
+  const [ref, conf] = p.primary;
+  const b = data.baseline;
+  const curve = (rows, start, id) => {
+    const pair = [conf, ref].map((k) => rows?.find((x) => x.rule === k));
+    if (!pair.every((x) => x?.series?.length > 1)) return null;
+    return (
+      <section>
+        <h2>Bestätigung 2× und Referenz 2× · USD</h2>
+        <Chart
+          identity={"entry-check-" + id}
+          lines={pair.map((x, i) => ({
+            points: points(
+              x.series.map((v, j) => [start + j * 86400000, v]),
+              (v) => v[1],
+            ),
+            color: i ? "#e5ad68" : "#a5abff",
+          }))}
+        />
+        <Facts
+          obj={{
+            Gestrichelt: ref,
+            Startkapital: "100 USD je Konto",
+            Ausführung: "Folgeminute",
+          }}
+        />
+      </section>
+    );
+  };
+
+  return (
+    <>
+      {replayResults(
+        "Gemeinsame Signale · " + a.days + " ausgewertete Tage",
+        a.rows,
+      )}
+      {curve(
+        a.rows,
+        p.start + (period === "extra" ? p.days : 0) * 86400000,
+        period,
+      )}
+      {b && (
+        <section>
+          <details>
+            <summary>
+              Abgeschlossene Vergleichsläufe der bestehenden Strategien
+            </summary>
+            <p>
+              Separate Auswertung. Bei Marktstrategien werden auch einzelne
+              Transaktionen gezählt.
+            </p>
+            {period === "archive" ? (
+              <>{replayResults("18.11.2025 – 17.11.2026 · 365 Tage", b.rows)}</>
+            ) : (
+              replayTable(
+                "18.11. – 14.12.2026 · 27 Tage",
+                "Regel|Hebel|Netto|Max. DD|Transaktionen",
+                b.extra,
+                (r) => [
+                  r.name,
+                  r.lev + "×",
+                  pct(r.net, 4),
+                  pct(r.ddMax),
+                  r.trades,
+                ],
+              )
+            )}
+          </details>
+        </section>
+      )}
+    </>
+  );
+}
+
+function FillCoverage({ data, p, a }) {
+  return (
+    <>
+      <section>
+        <h2>Archivimport · {data.days} von {p.days} Tagen</h2>
+        <progress max={p.days} value={data.days} />
+        <Facts
+          obj={{
+            "Geprüfte Fill-Zeilen": num(data.fills, 0),
+            "Letzter Archivtag (UTC)": data.days
+              ? replayUtc(p.start + (data.days - 1) * 86400000).slice(0, 10)
+              : "Ausstehend",
+            Datenbasis: "Historische Fills und Funding",
+          }}
+        />
+      </section>
+      <section>
+        <h2>Volumen und Ausführbarkeit</h2>
+        <Facts
+          obj={{
+            "Liquiditätsprüfungen mit beiden Methoden": a.volume[0],
+            "Abweichende Entscheidungen": a.volume[0] ? a.volume[1] : "Offen",
+            "Betroffene Kontoereignisse": a.incidents,
+            "Ungeklärte Stopps": a.unresolvedStops,
+            Methode:
+              "Fill-Umsatz gegen Eröffnungskurs × gehandelte Menge derselben Minute. Keine unabhängige Zweitquelle.",
+          }}
+        />
+      </section>
+      {replayTable(
+        "Minuten ohne Kerze",
+        "Coin|Minuten|Längste Serie|Offene Positionen¹|Einstiege|Fällige Ausstiege|Kursalter (min)",
+        entries(a.gaps),
+        (r) => [
+          r.name,
+          r.count,
+          r.longest,
+          r.exposed,
+          r.entries,
+          r.exit,
+          r.age,
+        ],
+      )}
+      <section>
+        ¹ Summe der betroffenen Kontominuten. Eine fehlende Kerze kann auch eine
+        Minute ohne Handel bedeuten. Lücken werden nicht aufgefüllt.
+      </section>
+    </>
+  );
+}
+
+function SignalAudit({ a, p }) {
+  const [ref, conf] = p.primary;
+  return (
+    <>
+      <section>
+        <h2>Signalabgleich</h2>
+        <Facts
+          obj={{
+            Signale: a.signals,
+            "Gemeinsame Einstiege 2×": a.paired,
+            "Durch Position belegte Versuche": a.blocked,
+            "Stopps mit Tickprüfung": a.stops,
+          }}
+        />
+      </section>
+      {replayTable(
+        "Letzte Signale · UTC",
+        "Minute|Coin|Richtung|Wallet|Referenz 2×|Bestätigung 2×",
+        [...a.entries].reverse(),
+        (r) => [
+          replayUtc(r.minute * 60000),
+          r.coin,
+          r.side,
+          r.wallet.slice(0, 8),
+          r[ref] ?? "—",
+          r[conf] ?? r.confirmation ?? "Ausstehend",
+        ],
+      )}
+    </>
+  );
+}
+
+function CostBreakdown({ a }) {
+  return (
+    <>
+      {replayTable(
+        "Kosten · USD inkl. offener Positionen",
+        "Regel|Brutto|Gebühr|Slippage|Funding|Betrieb|Netto",
+        a.rows,
+        (r) => [
+          r.rule,
+          ...[r.gross, r.fees, r.slip, r.funding, r.ops, 100 * r.net].map((v) =>
+            cash(v, 4),
+          ),
+        ],
+      )}
+
+      {replayTable(
+        "Letzte Abschlüsse · vor Betrieb",
+        "Regel|Coin|Ausstieg UTC|Grund|Brutto|Netto",
+        [...a.recent].reverse(),
+        (r) => [
+          r.rule,
+          r.coin,
+          replayUtc(r.end * 60000),
+          r.reason,
+          cash(r.gross, 4),
+          cash(r.net, 4),
+        ],
+      )}
+
+      <section>
+        Gebühren, Slippage und Ausführung der Paper-Konten sind Modellwerte.
+        Vollständige Journale unter Marktphasen → Protokoll.
+      </section>
+    </>
+  );
+}
+
+function StopAudit({ a }) {
+  return (
+    <>
+      {replayTable(
+        "Letzte Stopps · öffentlicher Handel",
+        "Regel|Coin|UTC|Stop|Nächster Preis|Umsatz USD|Bis Folgekerze|Eröffnung",
+        [...a.crossings].reverse(),
+        (r) => [
+          r.rule,
+          r.coin,
+          replayUtc(r.cross),
+          cash(r.threshold, 5),
+          cash(r.price, 5),
+          cash(r.usd),
+          r.delayMs + " ms",
+          cash(r.nextOpen, 5),
+        ],
+      )}
+
+      <section>
+        Die Tickprüfung zeigt öffentliche Marktpreise. Sie belegt keine
+        tatsächliche Ausführung eines Auftrags.
+      </section>
+    </>
+  );
+}
+
+function TradeAttribution({ a }) {
+  const [group, by] = useState("coin");
+  return (
+    <>
+      <div className="profit-head">
+        <select
+          aria-label="Beiträge gruppieren"
+          value={group}
+          onChange={(e) => by(e.target.value)}
+        >
+          <option value="coin">Coin</option>
+          <option value="side">Richtung</option>
+          <option value="month">Monat</option>
+          <option value="wallet">Wallet</option>
+        </select>
+      </div>
+      {replayTable(
+        "Bestätigung 2× · geschlossene Trades vor Betrieb",
+        "Gruppe|Netto",
+        Object.entries(a.contributions[group] || {}),
+        (r) => [r[0], cash(r[1], 4)],
+      )}
+      {replayTable(
+        "Replay ohne einzelne Wallet",
+        "Ausgelassen|Netto|Max. DD|Abschlüsse",
+        a.without,
+        (r) => [r.wallet, pct(r.net), pct(r.dd), r.trades],
+      )}
+    </>
+  );
+}
+
+function CashControls({ a }) {
+  const mix = a.mix;
+  if (!mix)
+    return (
+      <section>Für diesen Zeitraum liegen noch keine Teilkonten vor.</section>
+    );
+  return (
+    <>
+      {replayTable(
+        "Getrennte Teilkonten · USD",
+        "Anteil|Start|Stand|Kosten inkl. Funding|Beitrag an Copy-Verlusttagen",
+        ["Copy", "BTC", "ETH"],
+        (r, i) => [
+          r,
+          cash(i ? 25 : 50),
+          cash(mix.parts[i]),
+          cash(mix.costs[i]),
+          mix.losses ? cash(mix.lossParts[i]) : "—",
+        ],
+      )}
+      {replayTable(
+        "Portfoliovergleich · " + mix.losses + " Copy-Verlusttage",
+        "Portfolio|Netto|Max. DD",
+        [{ name: "Copy + BTC + ETH", ...mix }, ...entries(mix.controls)],
+        (r) => [r.name, pct(r.net), pct(r.dd)],
+      )}
+      <section>
+        50 USD Copy, 25 USD BTC und 25 USD ETH. Die Kontrollen halten den
+        ersetzten Anteil in Cash. Betriebskosten werden wie im bisherigen Mix
+        einmal dem Copy-Konto belastet.
+      </section>
+    </>
+  );
+}
+
+function WalletControls({ data }) {
+  return (
+    <>
+      <section>
+        <h2>Gleicher Stichtag, gleiche Signale innerhalb der Gruppe</h2>
+        <p>
+          Nach 30 Tagen Vorlauf folgen elf getrennte 30-Tage-Blöcke. Jede Regel
+          startet mit 100 USD. Eine Gruppe hält die Wallets ab Blockbeginn fest,
+          die andere aktualisiert die Auswahl täglich. Die letzten fünf Tage
+          bleiben im Jahreslauf.
+        </p>
+      </section>
+      {replayTable(
+        "30-Tage-Blöcke",
+        "Beginn UTC|Wallets fix|Regel|Täglich netto|Fix netto|DD täglich|DD fix|Datenvorfälle",
+        (data.blocks || []).flatMap((x) =>
+          x.daily.map((r, i) => [x, r, x.fixed[i]]),
+        ),
+        ([x, r, z]) => [
+          replayUtc(x.start).slice(0, 10),
+          x.wallets,
+          r.rule,
+          pct(r.net),
+          pct(z.net),
+          pct(r.dd),
+          pct(z.dd),
+          x.incidents.join(" / "),
+        ],
+      )}
+    </>
+  );
+}
+
+function ForwardStatus({ data }) {
+  const f = data.forward,
+    b = data.baseline;
+  return (
+    <>
+      <section>
+        <h2>Referenz und Bestätigung · unabhängige 30 Tage</h2>
+        <Facts
+          obj={{
+            Status: f?.result
+              ? f.result.decision
+              : f
+                ? "Versiegelt"
+                : "Start nach vollständiger Archivprüfung",
+            Beginn: date(f?.start),
+            Ende: date(f?.end),
+            Wallets: f?.wallets,
+            Tage: f?.days,
+            Protokoll: f?.hash?.slice(0, 16),
+          }}
+        />
+        <progress value={f?.days || 0} max={30} />
+      </section>
+      {f?.result && replayResults("Freigegebene Konten", f.result.rows)}
+      {replayTable(
+        "Bestehende Tests · nur Status",
+        "Dienst|Wallets|Tage|Start|Ende",
+        entries(b?.tests),
+        (r) => [r.name, r.wallets, r.days, date(r.start), date(r.end)],
+      )}
+    </>
+  );
+}
+
+function SharedResults() {
+  const [report, show] = useState<Comparison>();
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const previous = useRef<Comparison>(undefined);
+  const pending = useRef<AbortController>(undefined);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function refresh() {
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    fail("");
+    try {
+      const [left, right] = await Promise.all(["p21", "p22"].map(async id => {
+        const response = await fetch("/" + id + "/export", {
+          cache: "no-store", redirect: "error", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        return response.json();
+      }));
+      const next = await compareStudies(left, right);
+      if (controller.signal.aborted) return;
+      previous.current = report;
+      show(next);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      fail(e instanceof Error && e.constructor === Error && e.message
+        ? e.message : "Exporte nicht verfügbar oder ungültig. Bitte Anmeldung und Dienste prüfen.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <section>
+        <div className="head">
+          <h2>Gemeinsamer Zeitraum · P21 und P22</h2>
+          <Button className="qp-primary" onClick={refresh} disabled={busy}>
+            {busy ? "Prüfe Exporte …" : report ? "Erneut prüfen" : "Exporte vergleichen"}
+          </Button>
+        </div>
+        <p>Vergleicht Tagesquellen, Funding, Wallet-Gruppen, Fills und beide Kontrollkurven.
+          Die Exporte bleiben nur während der Prüfung im Arbeitsspeicher.</p>
+        {error && <p role="alert">Vergleich gesperrt. {error}</p>}
+        {report && !error && !busy && (
+          <Facts obj={{
+            "Übereinstimmende UTC-Tage": report.count,
+            "P21 · Stand UTC": replayUtc(report.stamps[0]),
+            "P22 · Stand UTC": replayUtc(report.stamps[1]),
+            "P22 · Regeln": report.rules,
+            "Ausführung": "Folgeminute · 100 USD Startkapital pro Zeitraum",
+            "Netto": "Offene Positionen, Gebühren, Slippage, Funding und Betrieb berücksichtigt",
+            "Prüfgrenze": "Keine Rangfolge · Minuten-DD nur bei passender Periodenlänge",
+          }} />
+        )}
+      </section>
+      {report && !error && !busy && report.periods.map(p => {
+        const old = previous.current?.periods.find(v => v.key === p.key);
+        const change = !old ? "Erste Prüfung in dieser Ansicht"
+          : old.dataHash !== p.dataHash ? "Zeitraum oder Quellen geändert · kein direkter Vergleich"
+          : old.curveHash === p.curveHash ? "Kurven unverändert"
+          : "Kurven bei gleichen Quellen geändert · Prüfung erforderlich";
+        const title = p.key === "archive" ? "Archiv" : "Zusatztest · eigenes Kapital";
+        return (
+          <React.Fragment key={p.key}>
+            {replayTable(
+              title + " · " + replayUtc(p.start).slice(0, 10) + " bis " +
+                replayUtc(p.end).slice(0, 10) + " UTC · " + p.days + " Tage",
+              "Identische Kontrollen|Netto|Monat geom.|Max. Tagesend-DD|Max. Minuten-DD|P22-Vorfälle (" + p.rightDays + " Tage)",
+              p.rows, r => [r.rule, pct(r.net), pct(r.monthly), pct(r.closeDD), pct(r.dd), r.gaps],
+            )}
+            <section>
+              <Facts obj={{
+                "P22 · DD-Bremse netto": pct(p.risk.net),
+                "Gegenüber flexibel": num(p.risk.delta * 100, 2) + " Prozentpunkte",
+                "DD-Bremse · Monat geom.": pct(p.risk.monthly),
+                "DD-Bremse · max. Tagesend-DD": pct(p.risk.closeDD),
+                "DD-Bremse · max. Minuten-DD": pct(p.risk.dd),
+                "Reduzierte Einstiege": p.risk.scaled ?? "Für das gemeinsame Fenster unbekannt",
+                "Seit letzter Prüfung": change,
+                ["P21 · Vorfälle über " + p.leftDays + " Tage"]: p.incidents,
+                "P21 · Varianten": p.variants,
+                "Tagesdaten · SHA-256": p.dataHash.slice(0, 16),
+                "P21 · Code / Protokoll": locks.p21.code.slice(0, 12) + " / " + locks.p21.sha.slice(0, 12),
+                "P22 · Code / Protokoll": locks.p22.code.slice(0, 12) + " / " + locks.p22.sha.slice(0, 12),
+              }} />
+              <p>Vorfälle gelten für den jeweiligen Exportzeitraum. Unter 30 Tagen entfällt
+                die Monatsrendite. Walk-forward und Forward-Tests sind separat ausgewiesen.</p>
+            </section>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function StudyProtocol({ data, p }) {
+  return (
+    <section>
+      <div className="head">
+        <h2>Vorab festgelegte Auswertung</h2>
+        <a className="smart-link" href="/p21/export" download="p21.json">
+          Prüfdaten und Journale · JSON ↓
+        </a>
+      </div>
+      <Facts
+        obj={{
+          Primärvergleich: p.primary.join(" gegen "),
+          Regeln: p.rules.join(" · "),
+          Zusatz: p.secondary.join(" · "),
+          "Varianten inkl. Wallet-Ausschlüsse": data.archive?.variantCount,
+          "Flexibler Hebel":
+            "2× in BTC-Trendrichtung, sonst 1×. Signal aus abgeschlossenen Tagen.",
+          Positionsgröße: "50 % Kapital × Hebel · 5 % Trailing · bis 7 Tage",
+          Kostensätze:
+            pct(p.fee, 3) +
+            " Gebühr + " +
+            pct(p.slip, 3) +
+            " Basisslippage je Seite · Funding · " +
+            cash(p.annualOps) +
+            " pro Jahr",
+          Ziel:
+            pct(p.goal) +
+            " geometrisch pro Monat, Drawdown unter " +
+            pct(p.drawdown),
+          Bewertung:
+            "Keine Rangfolge bei ungeklärter Datenqualität. Unter 30 Tagen keine Monatswertung. Zielerreichung verlangt unabhängige Prüfung. Keine Handelsfreigabe.",
+          Archiv: p.source.slice(0, 16),
+          "Code und Parameter": data.protocol.sha.slice(0, 16),
+          Prüfsummen:
+            "Vollständige SHA-256-Werte und Tagesquellen im JSON-Export",
+        }}
+      />
+    </section>
   );
 }
 
@@ -5189,6 +6322,12 @@ function RegimeLab() {
           {compare("Mix mit Filter", "Mix")}
         </>
       )}
+      {tab === "Mix" && (
+        <ReplayCheck
+          title="Teilkonten und Cash-Vergleich"
+          component={CashControls}
+        />
+      )}
       {tab === "Streuung" && (
         <>
           {corr(a)}
@@ -5269,6 +6408,13 @@ function RegimeLab() {
           {f?.result && table("Forward-Test", rows(f.result))}
         </>
       )}
+      {tab === "Forward-Test" && (
+        <ReplayCheck
+          title="Unabhängiger Kontrolltest"
+          component={ForwardStatus}
+          periods={false}
+        />
+      )}
       {tab === "Protokoll" && (
         <section>
           <h2>Marktphase und Streuung</h2>
@@ -5295,6 +6441,35 @@ function RegimeLab() {
             }}
           />
         </section>
+      )}
+      {tab === "Protokoll" && <SharedResults />}
+      {tab === "Protokoll" && (
+        <ReplayCheck
+          title="Prüfplan und Datenexport"
+          component={StudyProtocol}
+          periods={false}
+        />
+      )}
+      {tab === "Marktfilter" && (
+        <Validation
+          view="phase"
+          title="Ergebnis nach Marktphase und Richtung"
+        />
+      )}
+      {tab === "Streuung" && (
+        <Validation view="coin" title="Einzelne Märkte ausschließen" />
+      )}
+      {tab === "Mix" && (
+        <Validation view="cash" title="Cash-Reserve mit flexiblem Hebel" />
+      )}
+      {tab === "Forward-Test" && (
+        <Validation
+          view="forward"
+          title="Flexibler Hebel · neuer Wallet-Test"
+        />
+      )}
+      {tab === "Protokoll" && (
+        <Validation view="plan" title="Prüfplan für flexible Positionsgrößen" />
       )}
     </>
   );
