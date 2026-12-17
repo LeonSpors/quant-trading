@@ -18,6 +18,7 @@ from flask_sock import Sock
 
 DIST = Path(__file__).parent / "ui" / "dist"
 PAGES = {
+    "/p21",
     "/",
     "/mission.html",
     "/market.html",
@@ -41,6 +42,10 @@ COOKIE = "__Host-session"
 ROBOTS = "noindex, nofollow, noarchive, nosnippet, noimageindex"
 TTL = 12 * 3600
 ROUTES = {
+    "/p22/data": ("p22", 8781, "/p22/data"),
+    "/p22/export": ("p22", 8781, "/p22/export"),
+    "/p21/data": ("p21", 8780, "/p21/data"),
+    "/p21/export": ("p21", 8780, "/p21/export"),
     "/selection": ("selection", 8778, "/selection"),
     "/regime": ("regime", 8779, "/regime"),
     "/trailing": ("trailing", 8777, "/trailing"),
@@ -89,6 +94,8 @@ def fetch(path):
             return "", 502
         data = upstream.read()
         result = Response(data, content_type=upstream.getheader("Content-Type"))
+        if path in ("/p21/export", "/p22/export"):
+            result.headers["Content-Disposition"] = f"attachment; filename={path.split('/')[1]}.json"
         if path == "/risk-trades":
             result.headers["Content-Disposition"] = "attachment; filename=risk-trades.jsonl"
         if path == "/journal":
@@ -347,7 +354,7 @@ def create_app(verifier=None, host=None):
             "icon512.png",
         }:
             return send_from_directory(DIST, path)
-        if key not in ROUTES:
+        if key not in ROUTES and key not in PAGES:
             return "", 404
         return fetch(key)
 
