@@ -496,7 +496,12 @@ def create_app(verifier=None, host=None):
         )
         return result
 
+    if __package__:
+        from .sandbox import Sandbox
+    else:
+        from sandbox import Sandbox
     connections = Connections()
+    sandbox = Sandbox(connections)
     changes = deque()
     tracking = None
     if folder := os.getenv("PORTFOLIO_DIR"):
@@ -516,16 +521,20 @@ def create_app(verifier=None, host=None):
             from plans import run
         Thread(target=run, args=(connections,), daemon=True).start()
 
+    @app.route("/api/testnet", methods=["GET", "POST"])
     @app.route("/api/tracking", methods=["GET", "POST"])
     @app.route("/api/connections", methods=["GET", "POST"])
     def account_links():
         if not connections.cipher:
             return {"error": "storage"}, 503
         try:
+            testnet = request.path == "/api/testnet"
             track = request.path == "/api/tracking"
             if track and not tracking:
                 return {"error": "storage"}, 503
             if request.method != "POST":
+                if testnet:
+                    return sandbox.handle()
                 return tracking.view() if track else connections.snapshot()
             data = request.get_json(silent=True)
             if not isinstance(data, dict):
@@ -538,11 +547,13 @@ def create_app(verifier=None, host=None):
                     return {"error": "limit"}, 429
                 changes.append(now)
                 password = data.pop("password", None)
-                if (track or data.get("action") not in ("test","children","agentTest")) and (
+                if (track or (testnet and data.get("action") != "test") or data.get("action") not in ("test","children","agentTest")) and (
                     not isinstance(password, str)
                     or not hmac.compare_digest(password_hash(password, salt), digest)
                 ):
                     return {"error": "password"}, 403
+            if testnet:
+                return sandbox.handle(data)
             if track:
                 try:
                     tracking.change(data)

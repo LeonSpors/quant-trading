@@ -1,4 +1,5 @@
 import { Tracking } from "./tracking";
+import { Testnet } from "./testnet";
 import { Connections } from "./connections";
 import React, { useEffect, useState } from "react";
 import { Activity, ArrowUpRight, Radio, ShieldCheck } from "lucide-react";
@@ -545,6 +546,7 @@ export function Paper({ path }) {
     return (
       <div className="p27">
         <Connections />
+        <Testnet />
       </div>
     );
   if ((!data || error) && path !== "quotes")
