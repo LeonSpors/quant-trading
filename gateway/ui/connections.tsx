@@ -171,17 +171,37 @@ export function Connections({ overview = false }) {
       wait(false);
     }
   }
-  function submit(e: React.FormEvent<HTMLFormElement>) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const action = (
       (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
     )?.value;
     if (!action || busy) return;
-    const body = {
+    const body: any = {
       ...Object.fromEntries(new FormData(e.currentTarget)),
       venue,
       action,
     };
+    const key =
+      e.currentTarget.querySelector<HTMLInputElement>("#agent-secret");
+    if (key?.value) {
+      wait(true);
+      try {
+        const { sealAgent } = await import("./agent");
+        Object.assign(body, await sealAgent(key.value, data.agentPublic));
+        if (action === "test" || action === "agentTest") delete body.box;
+        else key.value = "";
+      } catch {
+        note("Agent-Schlüssel oder Verschlüsselung ungültig. Bitte prüfen.");
+        return;
+      } finally {
+        wait(false);
+      }
+    }
+    if (agentMode && !body.agent) {
+      note("Agent-Schlüssel oder Adresse eingeben.");
+      return;
+    }
     if (action === "test" || action === "agentTest") send(body);
     else confirm(body);
   }
@@ -212,6 +232,21 @@ export function Connections({ overview = false }) {
           <small>Nur Paper · keine Echtgeldorders</small>
         )}
       </div>
+      {overview &&
+        !failed &&
+        visible.every(
+          (id) => cards[id].stamp && Date.now() - cards[id].stamp < 180000,
+        ) && (
+          <div className="p27-info">
+            <span>
+              USDC-Wallets gesamt ·{" "}
+              {money(
+                visible.reduce((sum, id) => sum + Number(cards[id].usdc), 0),
+              )}
+            </span>
+            <span>Ohne weitere Coins und Perp-Bewertung</span>
+          </div>
+        )}
       {failed && (
         <div role="alert" className="warn">
           Aktualisierung fehlgeschlagen
@@ -244,6 +279,9 @@ export function Connections({ overview = false }) {
                   Adresse ohne aktives Hyperliquid-Konto · Paper möglich
                 </span>
               )}
+              {c?.sealedAgent && (
+                <b>Schlüssel hinterlegt · Signieren gesperrt</b>
+              )}
               {c?.agentStatus && (
                 <span>
                   Agent ·{" "}
@@ -268,6 +306,41 @@ export function Connections({ overview = false }) {
                       : "Wird aktualisiert …"}
                 </div>
               )}
+              {fresh && c.detail && (
+                <div className="p36-private">
+                  <div>
+                    {isHL ? "Perp-Kontowert" : "Unified gesamt"}{" "}
+                    <b>{c.detail.perp || c.detail.equity || "–"} USD</b>
+                  </div>
+                  {!isHL && (
+                    <div>
+                      USDT <b>{c.detail.usdt}</b>
+                    </div>
+                  )}
+                  <div>
+                    {isHL ? "Auszahlbar" : "Verfügbar"}{" "}
+                    <b>{c.detail.free || "–"}</b>
+                  </div>
+                  <div>
+                    {isHL ? "Margin belegt" : "Initial Margin"}{" "}
+                    <b>{c.detail.used || "–"}</b>
+                  </div>
+                  <div>
+                    Positionen{" "}
+                    <b>
+                      {c.detail.partial
+                        ? "Unvollständig"
+                        : c.detail.positions.length}
+                    </b>
+                  </div>
+                  {c.detail.positions.map((x, i) => (
+                    <div key={i}>
+                      {x.symbol} · {x.qty} @ {x.entry} <b>PnL {x.pnl}</b>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {fresh && !c.detail && <div>Positionsdaten nicht verfügbar</div>}
               <div className="p28-line">
                 <span>
                   {fresh
@@ -321,9 +394,9 @@ export function Connections({ overview = false }) {
           <p>
             {agentMode ? (
               <>
-                Nur die öffentliche Agent-Adresse eintragen. Quant prüft die
-                Zuordnung zum Hauptkonto. Keine Signatur, keine Order. Die
-                Freigabe kann auch andere Unterkonten betreffen.{" "}
+                Agent Private Key oder öffentliche Adresse eintragen. Quant
+                prüft die Zuordnung zum Hauptkonto. Keine Signatur, keine Order.
+                Die Freigabe kann auch andere Unterkonten betreffen.{" "}
                 <a
                   href="https://app.hyperliquid.xyz/API"
                   target="_blank"
@@ -347,7 +420,7 @@ export function Connections({ overview = false }) {
                 </a>
               </>
             ) : venue === "hl" ? (
-              "Öffentliche Hauptadresse aus MetaMask übernehmen oder einfügen. Ein Abruf bestätigt keinen Besitz. Niemals Private Key oder Seed eingeben."
+              "Öffentliche Hauptadresse aus MetaMask übernehmen oder einfügen. Ein Abruf bestätigt keinen Besitz. Niemals Hauptschlüssel oder Seed eingeben."
             ) : (
               <>
                 Bei Bybit unter API einen systemgenerierten Schlüssel erstellen.
@@ -362,6 +435,13 @@ export function Connections({ overview = false }) {
           {removing && !hyper && (
             <p>Den API-Schlüssel anschließend auch bei Bybit löschen.</p>
           )}
+          {hyper && !removing && (
+            <p>
+              Die Agent-Adresse wird im Browser abgeleitet. Quant speichert den
+              Agent-Schlüssel verschlüsselt ohne Zugriff zum Signieren. Nur eine
+              Adresse zu speichern ersetzt einen hinterlegten Schlüssel.
+            </p>
+          )}
           <form
             method="post"
             key={venue + String(agentMode)}
@@ -371,13 +451,25 @@ export function Connections({ overview = false }) {
             onInput={() => note("")}
           >
             <fieldset disabled={busy}>
+              {hyper && !removing && data.agentPublic && (
+                <label>
+                  Agent Private Key · optional
+                  <input
+                    id="agent-secret"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    pattern="(0x)?[0-9a-fA-F]{64}"
+                    placeholder="Nur API-Wallet"
+                  />
+                </label>
+              )}
               {agentMode && (
                 <label>
                   Öffentliche Agent-Adresse
                   <input
                     name="agent"
-                    placeholder="0x…"
-                    required
+                    placeholder="Alternativ öffentliche Adresse"
                     pattern="0x[0-9a-fA-F]{40}"
                     spellCheck={false}
                   />
@@ -486,8 +578,8 @@ export function Connections({ overview = false }) {
             </div>
             {agentMode ? (
               <small>
-                Keinen privaten Schlüssel eingeben. Entfernen in Quant widerruft
-                keine Rechte bei Hyperliquid.
+                Nur den separaten Agent-Schlüssel verwenden. Entfernen in Quant
+                widerruft keine Rechte bei Hyperliquid.
               </small>
             ) : (
               <small>
@@ -499,26 +591,27 @@ export function Connections({ overview = false }) {
         </section>
       )}
       {notice && <section role="status">{notice}</section>}
-      {!overview && data.plans && visible.length > 0 && (
+      {!overview && data.plans && visible.some((id) => cards[id].plan) && (
         <>
           <h2>Paper-Pläne</h2>
           <small>
             Unabhängige USDC-Perpetual-Simulationen mit öffentlichen Kursen.
-            Bybit nutzt den globalen Referenzmarkt. Kein Zugriff
-            auf dein Guthaben. Wallet-Signale stammen aus der laufenden
-            P28-Studie.
+            Bybit nutzt den globalen Referenzmarkt. Kein Zugriff auf dein
+            Guthaben. Wallet-Signale stammen aus der laufenden P28-Studie.
           </small>
-          {visible.map((id) => (
-            <Plan
-              key={id}
-              title={platforms[id] + " · " + cards[id].name}
-              busy={busy}
-              plan={cards[id].plan}
-              save={(values) =>
-                confirm({ ...values, venue: id, action: "plan" })
-              }
-            />
-          ))}
+          {visible
+            .filter((id) => cards[id].plan)
+            .map((id) => (
+              <Plan
+                key={id}
+                title={platforms[id] + " · " + cards[id].name}
+                busy={busy}
+                plan={cards[id].plan}
+                save={(values) =>
+                  confirm({ ...values, venue: id, action: "plan" })
+                }
+              />
+            ))}
         </>
       )}
       <dialog
@@ -569,7 +662,14 @@ export function Connections({ overview = false }) {
           </div>
         </form>
       </dialog>
-      {overview && <h2>Paper-Konten</h2>}
+      {overview ? (
+        <small>
+          Privater Lesezugriff. USDC und USDT sind Teilbestände. Spot- und
+          Marginwerte können sich überschneiden und werden getrennt angezeigt.
+        </small>
+      ) : (
+        <a href="#manage">180 und 500 USDC · Paper-Pläne verwalten ↗</a>
+      )}
     </>
   );
 }

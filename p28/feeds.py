@@ -56,8 +56,12 @@ def quote(key):
         valid(d["coin"] == c)
         b, a = [r[0] for r in d["levels"]]
         return [d["time"], b["px"], b["sz"], a["px"], a["sz"]]
-    d = bybit(f"orderbook?category=linear&symbol={c}PERP&limit=1")
-    valid(d["s"] == c + "PERP")
+    symbol = ("BTC" if c == "spot" else c) + (
+        "USDT" if venue == "BybitUSDT" else "PERP"
+    )
+    category = "spot" if c == "spot" else "linear"
+    d = bybit(f"orderbook?category={category}&symbol={symbol}&limit=1")
+    valid(d["s"] == symbol)
     return [d["ts"], *d["b"][0], *d["a"][0]]
 
 
@@ -74,13 +78,14 @@ def funding(key, due):
             if x["coin"] == c and due <= x["time"] < due + MIN
         )
     else:
+        symbol = c + ("USDT" if v == "BybitUSDT" else "PERP")
         rows = bybit(
-            f"funding/history?category=linear&symbol={c}PERP&startTime={due}&endTime={due + MIN - 1}"
+            f"funding/history?category=linear&symbol={symbol}&startTime={due}&endTime={due + MIN - 1}"
         )["list"]
         rate = next(
             x["fundingRate"]
             for x in rows
-            if x["symbol"] == c + "PERP" and int(x["fundingRateTimestamp"]) == due
+            if x["symbol"] == symbol and int(x["fundingRateTimestamp"]) == due
         )
     valid(D(rate).is_finite() and abs(D(rate)) < 1)
     return rate

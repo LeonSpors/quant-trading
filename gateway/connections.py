@@ -1,5 +1,6 @@
 """Private USDC observations. Single gateway process, no execution interface."""
 
+import base64
 import hashlib
 import hmac
 import json
@@ -90,6 +91,22 @@ def check_agent(agent, master):
         raise Refused("agent")
 
 
+def agent_box(data):
+    if "box" not in data:
+        return None
+    try:
+        box = data["box"]
+        if (
+            not os.getenv("AGENT_PUBLIC")
+            or not isinstance(box, str)
+            or len(base64.b64decode(box, validate=True)) != 384
+        ):
+            raise ValueError()
+        return box
+    except (TypeError, ValueError):
+        raise Refused("agent") from None
+
+
 def observe(venue, link, ip):
     permission = "read"
     extra = {}
@@ -120,6 +137,32 @@ def observe(venue, link, ip):
             {"type": "spotClearinghouseState", "user": link["address"]},
         )["balances"]
         field = "total"
+        if os.getenv("PORTFOLIO_DIR"):
+            try:
+                state = read(
+                    INFO, {"type": "clearinghouseState", "user": link["address"]}
+                )
+                margin = state["marginSummary"]
+                extra["detail"] = dict(
+                    perp=margin["accountValue"],
+                    used=margin["totalMarginUsed"],
+                    free=state["withdrawable"],
+                    positions=[
+                        dict(
+                            symbol=p["coin"],
+                            qty=p["szi"],
+                            pnl=p["unrealizedPnl"],
+                            entry=p["entryPx"],
+                        )
+                        for row in state["assetPositions"]
+                        for p in [row["position"]]
+                        if Decimal(p["szi"])
+                    ],
+                )
+                mode = read(INFO, {"type": "userAbstraction", "user": link["address"]})
+                extra["detail"]["mode"] = mode
+            except Exception:
+                extra.setdefault("detail", None)
     else:
 
         def get(path, query=""):
@@ -147,9 +190,46 @@ def observe(venue, link, ip):
         permission = access(info)
         if not ip or info.get("ips") != [ip]:
             raise Refused("ip")
-        rows = get("/v5/account/wallet-balance", "accountType=UNIFIED&coin=USDC")[
-            "list"
-        ][0]["coin"]
+        enabled = os.getenv("PORTFOLIO_DIR")
+        account = get(
+            "/v5/account/wallet-balance",
+            "accountType=UNIFIED" if enabled else "accountType=UNIFIED&coin=USDC",
+        )["list"][0]
+        rows = account["coin"]
+        if enabled:
+            detail = dict(
+                equity=account.get("totalEquity"),
+                used=account.get("totalInitialMargin"),
+                free=account.get("totalAvailableBalance"),
+                usdt=next(
+                    (x["walletBalance"] for x in rows if x["coin"] == "USDT"), "0"
+                ),
+            )
+            extra["detail"] = detail
+            positions = []
+            try:
+                for coin in ("USDC", "USDT"):
+                    result = get(
+                        "/v5/position/list",
+                        "category=linear&limit=200&settleCoin=" + coin,
+                    )
+                    if result.get("nextPageCursor") and len(result["list"]) >= 200:
+                        detail["partial"] = True
+                    positions.extend(
+                        dict(
+                            symbol=p["symbol"],
+                            qty=str(
+                                Decimal(p["size"]) * (1 if p["side"] == "Buy" else -1)
+                            ),
+                            pnl=p["unrealisedPnl"],
+                            entry=p["avgPrice"],
+                        )
+                        for p in result["list"]
+                        if Decimal(p["size"])
+                    )
+            except Exception:
+                detail["partial"] = True
+            detail["positions"] = positions
         field = "walletBalance"
     if not isinstance(rows, list):
         raise Refused("source")
@@ -238,6 +318,7 @@ class Connections:
                 cards[venue] = {
                     "name": link["name"],
                     "plan": link.get("plan"),
+                    "sealedAgent": bool(link.get("box")),
                     **{
                         k: entry[k]
                         for k in (
@@ -247,6 +328,7 @@ class Connections:
                             "access",
                             "role",
                             "agentStatus",
+                            "detail",
                         )
                         if k in entry
                     },
@@ -254,6 +336,7 @@ class Connections:
             return {
                 "cards": cards,
                 "ip": self.ip,
+                "agentPublic": os.getenv("AGENT_PUBLIC"),
                 "plans": os.getenv("PAPER_PLANS") == "1",
             }
 
@@ -294,8 +377,13 @@ class Connections:
                     links = self.load()
                     if "agent" in candidate:
                         links[venue]["agent"] = candidate["agent"]
+                        if box := agent_box(data):
+                            links[venue]["box"] = box
+                        else:
+                            links[venue].pop("box", None)
                     else:
                         links[venue].pop("agent", None)
+                        links[venue].pop("box", None)
                     self.save(links)
                     self.cache[venue] = {**result, "next": time.monotonic() + 120}
                 return self.snapshot()
@@ -329,8 +417,14 @@ class Connections:
                     and links["hlsub"]["master"].lower() != link["address"]
                 ):
                     raise Refused("subaccount")
+                if venue in ("hl", "hlsub") and data.get("agent"):
+                    link["agent"] = public_address(data["agent"])
+                    if box := agent_box(data):
+                        link["box"] = box
                 try:
                     result = observe(venue, link, self.ip)
+                    if "agent" in link and result.get("agentStatus") != "verified":
+                        raise Refused("agent")
                     if venue == "hl" and result.get("role") == "subAccount":
                         raise Refused("identity")
                 except Refused:

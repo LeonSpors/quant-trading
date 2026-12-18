@@ -498,6 +498,17 @@ def create_app(verifier=None, host=None):
 
     connections = Connections()
     changes = deque()
+    tracking = None
+    if folder := os.getenv("PORTFOLIO_DIR"):
+        if __package__:
+            from .portfolio import Engine
+            from .research import monitor
+        else:
+            from portfolio import Engine
+            from research import monitor
+        tracking = Engine(Path(folder) / "tracking.sqlite", connections)
+        Thread(target=tracking.run, daemon=True).start()
+        Thread(target=monitor, args=(tracking, ROUTES), daemon=True).start()
     if connections.cipher and os.getenv("PAPER_PLANS") == "1":
         if __package__:
             from .plans import run
@@ -505,13 +516,17 @@ def create_app(verifier=None, host=None):
             from plans import run
         Thread(target=run, args=(connections,), daemon=True).start()
 
+    @app.route("/api/tracking", methods=["GET", "POST"])
     @app.route("/api/connections", methods=["GET", "POST"])
     def account_links():
         if not connections.cipher:
             return {"error": "storage"}, 503
         try:
+            track = request.path == "/api/tracking"
+            if track and not tracking:
+                return {"error": "storage"}, 503
             if request.method != "POST":
-                return connections.snapshot()
+                return tracking.view() if track else connections.snapshot()
             data = request.get_json(silent=True)
             if not isinstance(data, dict):
                 return {"error": "input"}, 400
@@ -523,11 +538,17 @@ def create_app(verifier=None, host=None):
                     return {"error": "limit"}, 429
                 changes.append(now)
                 password = data.pop("password", None)
-                if data.get("action") not in ("test","children","agentTest") and (
+                if (track or data.get("action") not in ("test","children","agentTest")) and (
                     not isinstance(password, str)
                     or not hmac.compare_digest(password_hash(password, salt), digest)
                 ):
                     return {"error": "password"}, 403
+            if track:
+                try:
+                    tracking.change(data)
+                except (KeyError, ValueError, TypeError, StopIteration):
+                    return {"error": "plan"}, 409
+                return tracking.view()
             return connections.change(data)
         except Refused as exc:
             return {"error": str(exc)}, 422
