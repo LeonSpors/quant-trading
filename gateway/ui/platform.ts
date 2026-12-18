@@ -2,16 +2,25 @@ import protocols from "./protocols.json" with { type: "json" };
 import { digest, validatePlan, metrics } from "./comparison.ts";
 
 export const groups = [
-  { title: "Übersicht", routes: ["overview", "lab"] },
-  { title: "Trading", routes: ["portfolios", "execution"] },
+  { title: "Dashboard", routes: ["overview"] },
+  { title: "Trading", routes: ["positions", "orders", "journal"] },
+  { title: "Strategien", routes: ["manage", "versions"] },
+  { title: "Portfolio", routes: ["allocation", "limits"] },
   {
-    title: "Strategien",
-    routes: ["profiles", "strategies", "selection", "trailing"],
-  },
-  {
-    title: "Forschung",
+    title: "Research",
     routes: [
+      "archive",
       "comparison",
+      "studies",
+      "profiles",
+      "lab",
+      "portfolios",
+      "execution",
+      "strategies",
+      "risk",
+      "risk-lab",
+      "selection",
+      "trailing",
       "backtesting",
       "copy-replay",
       "regime",
@@ -20,9 +29,8 @@ export const groups = [
       "intelligence",
     ],
   },
-  { title: "Daten", routes: ["markets", "discovery", "smart-money"] },
-  { title: "Risiko", routes: ["risk", "risk-lab"] },
-  { title: "System", routes: ["system", "settings"] },
+  { title: "Märkte", routes: ["markets", "discovery", "smart-money"] },
+  { title: "Einstellungen", routes: ["accounts", "system", "settings"] },
 ];
 
 export const rules = ["Flexibel", "DD-Bremse", "Bestätigung 2×"] as const;

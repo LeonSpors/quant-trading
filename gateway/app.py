@@ -494,6 +494,29 @@ def create_app(verifier=None, host=None):
         )
         return result
 
+    @app.route("/api/paper", methods=["GET", "POST"])
+    def paper():
+        if request.method == "POST" and not request.is_json:
+            return "", 415
+        conn = HTTPConnection("paper-engine", 8790, timeout=4)
+        try:
+            conn.request(
+                request.method, "/paper",
+                request.get_data() if request.method == "POST" else None,
+                {"Content-Type": "application/json"},
+            )
+            reply = conn.getresponse()
+            if reply.status != 200:
+                return "", 409 if reply.status == 409 else 503
+            data = reply.read(512001)
+            if len(data) > 512000 or json.loads(data).get("paper") is not True:
+                return "", 502
+            return Response(data, mimetype="application/json")
+        except (OSError, HTTPException, ValueError, AttributeError):
+            return "", 503
+        finally:
+            conn.close()
+
     @app.post("/logout")
     def logout():
         with lock:

@@ -1,0 +1,177 @@
+.p27,
+.p27-cards,
+.p27-form,
+.p27-studies {
+  display: grid;
+  gap: 16px;
+}
+.p27-cards,
+.p27-studies {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+.p27 section {
+  padding: 22px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+.p27 .p27-cards section {
+  background:
+    radial-gradient(ellipse at 0 0, #c6f85209, transparent 70%), var(--panel);
+}
+.p27 strong {
+  font:
+    550 clamp(26px, 3vw, 37px) "Geist Variable",
+    sans-serif;
+  letter-spacing: -0.05em;
+  display: block;
+  margin: 16px 0;
+}
+.p27 h2,
+.p27 a,
+.p27-info span,
+.p27-info,
+.p27-title,
+.p27-picker,
+.p27-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.p27 h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.p27 a,
+.p27-cards svg,
+.p27-title > span,
+.p27 .up {
+  color: var(--accent);
+}
+.p27 .warn {
+  color: #ffbd75;
+}
+.p27-cards svg,
+.p27-wait {
+  height: 94px;
+  width: 100%;
+  margin-bottom: 14px;
+}
+.p27-info,
+.p27-title {
+  justify-content: space-between;
+}
+.p27-info,
+.p27 small,
+.p27 p,
+.p27-wait {
+  color: var(--muted);
+  font:
+    400 12px/1.6 "Geist Variable",
+    sans-serif;
+  letter-spacing: 0;
+}
+.p27 p,
+.p27-grid {
+  margin: 16px 0 0;
+}
+.p27-grid {
+  display: grid;
+}
+.p27-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.p27-row small {
+  display: block;
+  margin-bottom: 4px;
+}
+.p27-picker {
+  margin: 18px 0;
+}
+.p27 button,
+.p27 select,
+.p27-studies a {
+  border: 1px solid var(--line);
+  background: var(--raised);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: inherit;
+}
+.p27-studies {
+  margin-top: 20px;
+}
+.p27 button[aria-pressed="true"],
+.p27-studies a:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.p27-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+}
+.p27-form label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.p27-form select {
+  display: block;
+  width: 100%;
+  color: white;
+  margin-top: 8px;
+}
+.p27-form .p27-check {
+  grid-column: span 2;
+}
+.p27-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.p27-form button {
+  background: var(--accent);
+  color: #101300;
+  font-weight: 650;
+}
+.p27 button:disabled,
+.p27 select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.p27-form p {
+  grid-column: 1/-1;
+}
+@media (max-width: 850px) {
+  .p27-row {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
+  }
+  .p27-form {
+    grid-template-columns: 1fr;
+  }
+  .p27-form .p27-check {
+    grid-column: 1;
+  }
+  .p27 section {
+    padding: 15px;
+  }
+  .p27-cards {
+    grid-template-columns: 1fr;
+  }
+}
+@media (min-width: 851px) {
+  .p27-row:not(:first-child) small { display:none }
+  .p27-row:first-child small { margin-bottom:12px }
+}
+@media (max-width: 520px) {
+  .p27 .p27-picker { display:grid; grid-template-columns:repeat(2,1fr) }
+  .p27 .p27-picker button { padding:10px 4px; font-size:12px }
+}
