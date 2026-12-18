@@ -92,7 +92,7 @@ def mark(a, mid):
         dd=str(dd),
         maxDD=str(max(dd, D(a["maxDD"]))),
     )
-    if dd >= D(".19"):
+    if dd >= D(a.get("limit", 19)) / 100:
         a["locked"] = True
 
 
@@ -163,7 +163,8 @@ def step(a, coin, frame, t, spec, rates):
         long = s["direction"] == 1
         price, depth = (p, psize) if long else (b, bsize)
         factor = scale(a, s["alias"], t)
-        budget = min(D(a["cash"]), D(a["capital"])) * factor / 2
+        budget = min(D(a["cash"]), D(a["capital"])) * factor
+        budget = budget * a["budget"] / 100 if "budget" in a else budget / 2
         step_size = D(spec["step"])
         size = (budget / price / step_size).to_integral_value(
             rounding=ROUND_DOWN

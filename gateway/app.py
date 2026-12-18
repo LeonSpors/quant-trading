@@ -498,6 +498,12 @@ def create_app(verifier=None, host=None):
 
     connections = Connections()
     changes = deque()
+    if connections.cipher and os.getenv("PAPER_PLANS") == "1":
+        if __package__:
+            from .plans import run
+        else:
+            from plans import run
+        Thread(target=run, args=(connections,), daemon=True).start()
 
     @app.route("/api/connections", methods=["GET", "POST"])
     def account_links():
@@ -507,7 +513,7 @@ def create_app(verifier=None, host=None):
             if request.method != "POST":
                 return connections.snapshot()
             data = request.get_json(silent=True)
-            if not isinstance(data, dict) or not isinstance(data.get("password"), str):
+            if not isinstance(data, dict):
                 return {"error": "input"}, 400
             with lock:
                 now = time.monotonic()
@@ -516,7 +522,11 @@ def create_app(verifier=None, host=None):
                 if len(changes) >= 15:
                     return {"error": "limit"}, 429
                 changes.append(now)
-                if not hmac.compare_digest(password_hash(data.pop("password"), salt), digest):
+                password = data.pop("password", None)
+                if data.get("action") != "test" and (
+                    not isinstance(password, str)
+                    or not hmac.compare_digest(password_hash(password, salt), digest)
+                ):
                     return {"error": "password"}, 403
             return connections.change(data)
         except Refused as exc:

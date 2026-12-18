@@ -1,11 +1,16 @@
+import { Plan } from "./plan";
 import React, { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 
 const platforms = { eu: "Bybit EU", global: "Bybit Global", hl: "Hyperliquid" };
 const errors = {
+  plan: "Bitte ganze Werte und mindestens 10 USDC je Einsatz wählen.",
+  position: "Bei offener Position ist nur eine Einstiegspause möglich.",
+  revision: "Plan wurde inzwischen geändert. Bitte neu laden.",
   source: "Handelsplatz nicht erreichbar oder Antwort ungültig.",
   bybit: "Region, API-Zugang und IP-Freigabe bei Bybit prüfen.",
-  permissions: "Nur API-Schlüssel mit reinen Leserechten sind erlaubt.",
+  permissions:
+    "Erlaubt sind Lesezugriff oder ausschließlich Spot- und Kontrakthandel. Weitere Rechte bei Bybit entfernen.",
   ip: "Bitte ausschließlich die angezeigte Server-IP bei Bybit freigeben.",
   name: "Für den Kontonamen bitte Buchstaben, Zahlen, Leerzeichen, Punkt oder Bindestrich verwenden.",
   address: "Öffentliche 0x-Adresse mit 40 Hexadezimalstellen eingeben.",
@@ -69,48 +74,68 @@ export function Connections({ overview = false }) {
   }, []);
   const cards = data?.cards || {};
   const removing = !!cards[venue];
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const action = (
-      (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
-    )?.value;
-    if (!action || busy) return;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef<any>(null);
+  const [problem, report] = useState("");
+  function confirm(body) {
+    report("");
+    note("");
+    pending.current = body;
+    dialog.current.showModal();
+  }
+  async function send(body) {
     wait(true);
-    note("Bitte warten …");
+    note("");
+    report("");
     try {
-      const result = await api({
-        ...Object.fromEntries(new FormData(form)),
-        venue,
-        action,
-      });
-      if (action === "test") {
+      const result = await api(body);
+      if (body.action === "test") {
         note(
           "Abruf erfolgreich · " +
             money(result.usdc) +
+            (result.access === "trade"
+              ? " · Handelsrechte vorhanden"
+              : " · Lesezugriff") +
             " · noch nicht gespeichert",
         );
       } else {
         generation.current++;
         set(result);
         fail(false);
-        form.reset();
         pick("");
+        dialog.current.close();
         note(
-          action === "remove"
+          body.action === "remove"
             ? "Verbindung aus Quant entfernt."
-            : "Konto verbunden.",
+            : body.action === "plan"
+              ? "Paper-Plan gespeichert."
+              : "Konto verbunden.",
         );
       }
     } catch (err) {
-      note(
+      const message =
         err instanceof TypeError
           ? "Verbindung prüfen und ggf. erneut anmelden."
-          : err.message,
-      );
+          : err.message;
+      if (dialog.current?.open) report(message);
+      else note(message);
     } finally {
       wait(false);
     }
+  }
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const action = (
+      (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
+    )?.value;
+    if (!action || busy) return;
+    const body = {
+      ...Object.fromEntries(new FormData(e.currentTarget)),
+      venue,
+      action,
+    };
+    if (action === "test") send(body);
+    else confirm(body);
   }
   if (!data)
     return (
@@ -136,7 +161,7 @@ export function Connections({ overview = false }) {
         {overview ? (
           <a href="#accounts">Verwalten ↗</a>
         ) : (
-          <small>Nur Lesen · kein Handel · ein Konto je Zugang</small>
+          <small>Nur Paper · keine Echtgeldorders</small>
         )}
       </div>
       {failed && (
@@ -159,6 +184,13 @@ export function Connections({ overview = false }) {
                 <span>{id === "hl" ? "Spot" : "Unified"}</span>
               </div>
               <div className="p29-name">{c?.name || "Nicht verbunden"}</div>
+              {c?.access && (
+                <span>
+                  {c.access === "trade"
+                    ? "Schlüssel mit Handelsrechten · nur Paper"
+                    : "Lesezugriff"}
+                </span>
+              )}
               {c && (
                 <div className="p29-sum">
                   {fresh
@@ -173,7 +205,7 @@ export function Connections({ overview = false }) {
                   {fresh
                     ? new Date(c.stamp).toLocaleTimeString("de-DE")
                     : c
-                      ? "Nur Lesen"
+                      ? "Status prüfen"
                       : id === "hl"
                         ? "Wallet-Adresse"
                         : "API · HMAC"}
@@ -202,15 +234,17 @@ export function Connections({ overview = false }) {
           </h2>
           <p>
             {removing ? (
-              "Gespeicherte Zugangsdaten aus Quant entfernen? Die Paper-Tests laufen weiter."
+              "Zugang und zugehörigen Paper-Plan mit Verlauf entfernen? Die unabhängigen Studien laufen weiter."
             ) : venue === "hl" ? (
               "Öffentliche Adresse des Haupt- oder Unterkontos. Ein Abruf bestätigt keinen Besitz. Niemals Private Key oder Seed eingeben."
             ) : (
               <>
                 Bei Bybit unter API einen systemgenerierten Schlüssel erstellen.
-                Nur Lesen auswählen und ausschließlich diese IP freigeben:{" "}
-                <b className="up">{data.ip}</b>. Keine Handels- oder
-                Transferrechte.
+                Nur Lesen genügt. Optional Lesen und Schreiben für Spot oder
+                Kontrakte. Ausschließlich diese IP freigeben:{" "}
+                <b className="up">{data.ip}</b>. Keine Transfers, Auszahlungen
+                oder weiteren Rechte. Ein Handelsschlüssel kann bei Missbrauch
+                echte Orders ermöglichen. Quant ruft nur Daten ab.
               </>
             )}
           </p>
@@ -275,15 +309,6 @@ export function Connections({ overview = false }) {
                   )}
                 </>
               )}
-              <label>
-                Quant-Passwort zur Bestätigung
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  autoComplete="off"
-                />
-              </label>
             </fieldset>
             <div className="p27-picker">
               {!removing && (
@@ -296,7 +321,7 @@ export function Connections({ overview = false }) {
                 className="p29-save"
                 value={removing ? "remove" : "connect"}
               >
-                {removing ? "Trennung bestätigen" : "Prüfen und verbinden"}
+                {removing ? "Trennen" : "Verbinden"}
               </button>
             </div>
             <small>
@@ -307,6 +332,76 @@ export function Connections({ overview = false }) {
         </section>
       )}
       {notice && <section role="status">{notice}</section>}
+      {!overview && data.plans && Object.keys(cards).length > 0 && (
+        <>
+          <h2>Paper-Pläne</h2>
+          <small>
+            Unabhängige USDC-Perpetual-Simulationen mit öffentlichen Kursen.
+            Beide Bybit-Regionen nutzen den globalen Referenzmarkt. Kein Zugriff
+            auf dein Guthaben. Wallet-Signale stammen aus der laufenden
+            P28-Studie.
+          </small>
+          {Object.keys(cards).map((id) => (
+            <Plan
+              key={id}
+              title={platforms[id] + " · " + cards[id].name}
+              busy={busy}
+              plan={cards[id].plan}
+              save={(values) =>
+                confirm({ ...values, venue: id, action: "plan" })
+              }
+            />
+          ))}
+        </>
+      )}
+      <dialog
+        ref={dialog}
+        className="p30-dialog"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => {
+          pending.current = null;
+          dialog.current?.querySelector("form")?.reset();
+        }}
+      >
+        <form
+          className="p29-form"
+          method="post"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy && pending.current)
+              send({
+                ...pending.current,
+                password: new FormData(e.currentTarget).get("password"),
+              });
+          }}
+        >
+          <h2>Änderung bestätigen</h2>
+          <label>
+            Quant-Passwort
+            <input
+              type="password"
+              autoComplete="off"
+              name="password"
+              required
+            />
+          </label>
+          {problem && <p role="alert">{problem}</p>}
+          <div className="p27-picker">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => dialog.current.close()}
+            >
+              Abbrechen
+            </button>
+            <button className="p29-save" disabled={busy}>
+              Bestätigen
+            </button>
+          </div>
+        </form>
+      </dialog>
       {overview && <h2>Paper-Konten</h2>}
     </>
   );

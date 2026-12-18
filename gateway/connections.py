@@ -31,7 +31,30 @@ def read(url, body=None, headers=None):
         return json.loads(res.read(512000))
 
 
+def access(info):
+    flag = info.get("readOnly")
+    if type(flag) is int and flag == 1:
+        return "read"
+    rights = info.get("permissions")
+    allowed = {
+        "Spot": {"SpotTrade"},
+        "ContractTrade": {"Order", "Position"},
+        "Derivatives": {"DerivativesTrade"},
+    }
+    if type(flag) is not int or flag != 0 or not isinstance(rights, dict):
+        raise Refused("permissions")
+    if not any(rights.values()):
+        raise Refused("permissions")
+    for group, values in rights.items():
+        if not isinstance(values, list) or any(
+            not isinstance(v, str) or v not in allowed.get(group, ()) for v in values
+        ):
+            raise Refused("permissions")
+    return "trade"
+
+
 def observe(venue, link, ip):
+    permission = "read"
     if venue == "hl":
         rows = read(
             "https://api.hyperliquid.xyz/info",
@@ -62,8 +85,7 @@ def observe(venue, link, ip):
             return res["result"]
 
         info = get("/v5/user/query-api")
-        if type(info.get("readOnly")) is not int or info["readOnly"] != 1:
-            raise Refused("permissions")
+        permission = access(info)
         if not ip or info.get("ips") != [ip]:
             raise Refused("ip")
         rows = get("/v5/account/wallet-balance", "accountType=UNIFIED&coin=USDC")[
@@ -75,7 +97,7 @@ def observe(venue, link, ip):
     amount = Decimal(next((r[field] for r in rows if r["coin"] == "USDC"), "0"))
     if not amount.is_finite() or abs(amount) > 10**18:
         raise Refused("source")
-    return {"usdc": str(amount), "stamp": int(time.time() * 1000)}
+    return {"usdc": str(amount), "stamp": int(time.time() * 1000), "access": permission}
 
 
 def validate(venue, data):
@@ -158,20 +180,48 @@ class Connections:
                     ).start()
                 cards[venue] = {
                     "name": link["name"],
-                    **{k: entry[k] for k in ("usdc", "stamp", "error") if k in entry},
+                    "plan": link.get("plan"),
+                    **{
+                        k: entry[k]
+                        for k in ("usdc", "stamp", "error", "access")
+                        if k in entry
+                    },
                 }
-            return {"cards": cards, "ip": self.ip}
+            return {
+                "cards": cards,
+                "ip": self.ip,
+                "plans": os.getenv("PAPER_PLANS") == "1",
+            }
 
     def change(self, data):
         venue, action = data.get("venue"), data.get("action")
-        if venue not in (*HOSTS, "hl") or action not in ("test", "connect", "remove"):
+        if venue not in (*HOSTS, "hl") or action not in (
+            "test",
+            "connect",
+            "remove",
+            "plan",
+        ):
             raise Refused("input")
         if not self.edit.acquire(False):
             raise Refused("busy")
         try:
             links = self.load()
+            if action == "plan":
+                if not os.getenv("PAPER_PLANS") == "1" or venue not in links:
+                    raise Refused("plan")
+                if __package__:
+                    from .plans import configure
+                else:
+                    from plans import configure
+                with self.lock:
+                    links = self.load()
+                    links[venue]["plan"] = configure(
+                        venue, links[venue].get("plan"), data
+                    )
+                    self.save(links)
+                return self.snapshot()
             if action == "remove":
-                links.pop(venue, None)
+                link = None
             else:
                 if venue in links:
                     raise Refused("exists")
@@ -184,8 +234,12 @@ class Connections:
                     raise Refused("source") from None
                 if action == "test":
                     return result
-                links[venue] = link
             with self.lock:
+                links = self.load()
+                if action == "remove":
+                    links.pop(venue, None)
+                else:
+                    links[venue] = link
                 self.save(links)
                 self.cache.pop(venue, None)
                 if action == "connect":

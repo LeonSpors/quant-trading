@@ -369,3 +369,36 @@
 .p27 button:disabled {
   opacity: 0.55;
 }
+
+.p30-dialog {
+  background: var(--panel);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px;
+  width: min(400px, 92vw);
+  margin: auto;
+}
+.p30-dialog::backdrop {
+  background: #000a;
+  backdrop-filter: blur(4px);
+}
+.p30-dialog h2 {
+  margin-bottom: 20px;
+}
+.p29-form select {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+.p29-form input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.p29-form fieldset:disabled {
+  opacity: 0.6;
+}
+.p27 details {
+  margin-top: 16px;
+  font-size: 13px;
+}
