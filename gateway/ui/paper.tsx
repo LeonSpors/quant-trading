@@ -1,3 +1,4 @@
+import { Connections } from "./connections";
 import React, { useEffect, useState } from "react";
 import { Activity, ArrowUpRight, Radio, ShieldCheck } from "lucide-react";
 
@@ -539,6 +540,12 @@ export function Paper({ path }) {
       "allocation",
     ].includes(path),
   );
+  if (path === "accounts")
+    return (
+      <div className="p27">
+        <Connections />
+      </div>
+    );
   if (!data || error)
     return (
       <section role="status">
@@ -571,10 +578,11 @@ export function Paper({ path }) {
         <span>Nur Paper · USDC · keine Echtgeldorders</span>
         <span>{time(data.now)}</span>
       </div>
+      {overview && <Connections overview />}
       {(overview || path === "following") && (
         <Accounts key={path} data={data} follow={follow} detail={!overview} />
       )}
-      {(path === "quotes" || path === "accounts") && (
+      {path === "quotes" && (
         <div className="p27-cards">
           {data.venues.map((v) => (
             <section key={v.venue}>
@@ -584,42 +592,18 @@ export function Paper({ path }) {
                   ● {v.fresh ? v.pair : "Feed prüfen"}
                 </span>
               </div>
-              {path === "quotes" ? (
-                <>
-                  <strong>
-                    {v.quote ? num((+v.quote[1] + +v.quote[3]) / 2) : "—"}{" "}
-                    <small>USDC</small>
-                  </strong>
-                  <Chart history={v.history} />
-                  <div className="p27-info">
-                    <span>Geld {v.quote ? num(v.quote[1]) : "—"}</span>
-                    <span>Brief {v.quote ? num(v.quote[3]) : "—"}</span>
-                    <span>{v.history.length}/17 Min.</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <small>Privates Konto · nur Lesen</small>
-                  <strong>
-                    {!v.link
-                      ? "Nicht verknüpft"
-                      : v.link.error
-                        ? "Zugriff prüfen"
-                        : num(v.link.usdc) + " USDC"}
-                  </strong>
-                  <p>
-                    {v.link?.stamp
-                      ? time(v.link.stamp)
-                      : v.venue === "Bybit"
-                        ? "Ein schreibgeschützter API-Zugang ist optional."
-                        : "Für den Spot-Bestand genügt die öffentliche Wallet-Adresse."}
-                  </p>
-                  <p>
-                    {v.pair} · Mindestwert {v.minimum} USDC · Schritt {v.step} ·
-                    Gebührenmodell {v.bps} bp je Seite
-                  </p>
-                </>
-              )}
+              <>
+                <strong>
+                  {v.quote ? num((+v.quote[1] + +v.quote[3]) / 2) : "—"}{" "}
+                  <small>USDC</small>
+                </strong>
+                <Chart history={v.history} />
+                <div className="p27-info">
+                  <span>Geld {v.quote ? num(v.quote[1]) : "—"}</span>
+                  <span>Brief {v.quote ? num(v.quote[3]) : "—"}</span>
+                  <span>{v.history.length}/17 Min.</span>
+                </div>
+              </>
             </section>
           ))}
         </div>
