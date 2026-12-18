@@ -18,11 +18,12 @@ from p28 import feeds
 from p28.books import offer
 
 if __package__:
-    from . import portfolio as paper, following, readiness
+    from . import portfolio as paper, following, readiness, selection
 else:
     import portfolio as paper
     import following
     import readiness
+    import selection
 
 COINS = feeds.COINS
 RULES = ("Direct Copy", "Consensus Copy", "Smart Copy")
@@ -196,16 +197,19 @@ def snapshot(address):
 
 
 def poll(people, urgent, inbox):
-    # At most 45 light reads per minute. Do not consume the study workers' slots.
+    # Prioritize coalesced trade notices. Reserve regular baseline refreshes.
     rotation = deque(people.values())
     addresses = {v: k for k, v in people.items()}
     last = 0
+    budget = selection.Budget()
     while True:
         try:
+            while (delay := budget.delay(time.monotonic())) > 0:
+                time.sleep(delay)
             try:
-                if clock() - last >= 4000:
+                if clock() - last >= 3800:
                     raise Empty
-                alias = urgent.get(timeout=1.15)
+                alias = urgent.get(timeout=1.5)
             except Empty:
                 alias = rotation[0]
                 rotation.rotate(-1)
@@ -217,7 +221,6 @@ def poll(people, urgent, inbox):
             inbox.put(("failure", alias, 0))
             if isinstance(exc, HTTPError) and exc.code == 429:
                 time.sleep(90)
-        time.sleep(1.35)
 
 
 def reconcile(prev, current, trades):
@@ -353,7 +356,7 @@ class Desk:
         self.books = {}
         self.baseline = {}
         self.trades = {}
-        self.urgent = Queue(32)
+        self.urgent = Queue(100)
         self.waiting = set()
         self.connected = {}
         self.groups = {}
@@ -361,12 +364,24 @@ class Desk:
         self.last = {}
         self.changes = []
 
-        for a in state["accounts"]:
+        self.boot = clock()
+        self.recover = set()
+        self.deck = state.get("analysis")
+        for a in self.all_accounts():
+            if a.get("source", {}).get("direction") == 1 and "depth" not in a["source"]:
+                a["waitCost"] = None
             if a["pending"]:
                 readiness.reject(a, "Neustart")
             if a["position"]:
-                a["exposed"] += 1
-                paper.stop(a, clock())
+                self.recover.add(a["position"]["alias"])
+
+    def all_accounts(self, alias=None):
+        yield from self.s["accounts"]
+        if self.deck:
+            yield from self.deck["selected"]
+            for name, batch in self.deck["shadows"].items():
+                if alias is None or alias == name:
+                    yield from batch
 
     def blocked(self, a):
         current = self.engine.s
@@ -383,7 +398,20 @@ class Desk:
         key = e["coin"]
         now = clock()
         e["checked"] = now
-        for a in s["accounts"]:
+        if self.deck:
+            selection.expand(s, e, paper.ledger)
+            if "seen" in e:
+                self.deck["samples"] = (
+                    self.deck["samples"]
+                    + [
+                        dict(
+                            receive=e["seen"] - e["stamp"],
+                            verify=now - e["seen"],
+                            total=now - e["stamp"],
+                        )
+                    ]
+                )[-1000:]
+        for a in self.all_accounts(e["alias"]):
             active = a["position"] or a["pending"]
             if active:
                 if (
@@ -391,6 +419,7 @@ class Desk:
                     and active["alias"] == e["alias"]
                     and e["kind"] in ("Weniger", "Zu", "Wechsel", "Lücke")
                 ):
+                    a.setdefault("exitReason", e["kind"])
                     paper.stop(a, now)
                 continue
             if (
@@ -399,6 +428,10 @@ class Desk:
                 or e["kind"] not in ("Mehr", "Neu", "Wechsel")
             ):
                 continue
+            if a["label"] == selection.SELECTED:
+                ranked = selection.rank(self.deck, a["portfolio"], self.groups, now)
+                if not any(r["alias"] == e["alias"] and r["eligible"] for r in ranked):
+                    continue
             k = a["pair"] + "/" + key
             spec = self.engine.live_specs.get(k)
             if not spec:
@@ -433,6 +466,7 @@ class Desk:
         if kind in ("down", "reset"):
             if kind == "down":
                 s["gaps"] += 1
+            first = kind == "reset" and name not in self.connected
             self.connected[name] = kind == "reset"
             for k in list(self.books):
                 if k.startswith(name + "/"):
@@ -440,7 +474,13 @@ class Desk:
             if name == "Hyperliquid":
                 self.baseline.clear()
                 self.trades.clear()
-            for a in s["accounts"]:
+            if first:
+                if name == "Hyperliquid":
+                    for alias in self.recover:
+                        self.urgent.put_nowait(alias)
+                        self.waiting.add(alias)
+                return
+            for a in self.all_accounts():
                 if name == "Hyperliquid" or name == a["pair"]:
                     if a["position"]:
                         a["exposed"] += 1
@@ -449,6 +489,13 @@ class Desk:
         if kind == "failure":
             self.waiting.discard(name)
             s["errors"] += 1
+            if (
+                name in self.recover
+                and clock() - self.boot < 20000
+                and not self.urgent.full()
+            ):
+                self.urgent.put_nowait(name)
+                self.waiting.add(name)
             return
         if kind == "trade":
             t = value
@@ -482,6 +529,21 @@ class Desk:
         self.waiting.discard(name)
         if not self.connected.get("Hyperliquid"):
             return
+        if name in self.recover:
+            self.recover.remove(name)
+            for a in self.all_accounts(name):
+                pos = a["position"]
+                if not pos or pos["alias"] != name:
+                    continue
+                qty = D(value["amounts"].get(pos["coin"], "0"))
+                previous = a.get("sourceQty")
+                if qty * D(pos["qty"]) <= 0 or (
+                    previous and abs(qty) < abs(D(previous))
+                ):
+                    paper.stop(a, clock())
+                elif self.deck:
+                    self.deck["resumes"] += 1
+                a["sourceQty"] = str(qty)
         old = self.baseline.get(name)
         if old and old["stamp"] >= value["stamp"]:
             return
@@ -506,6 +568,7 @@ class Desk:
                     for t in batch
                     if t["coin"] == event["coin"] and t["stamp"] == event["stamp"]
                 )
+                event["depth"] = last.get("depth", {})
                 event["reference"] = {
                     v: last[v] for v in ("Bybit", "Hyperliquid") if v in last
                 }
@@ -513,14 +576,14 @@ class Desk:
 
     def advance(self, now):
         specs = self.engine.live_specs
-        for a in self.s["accounts"]:
+        for a in self.all_accounts():
             active = a["position"] or a["pending"]
             if not active:
                 continue
             alias = active["alias"]
-            if (
-                self.blocked(a)
-                or now - self.baseline.get(alias, {}).get("stamp", 0) > 600000
+            if self.blocked(a) or (
+                now - self.baseline.get(alias, {}).get("stamp", 0) > 600000
+                and not (alias in self.recover and now - self.boot < 30000)
             ):
                 paper.stop(a, now)
             if a["pending"] and now - a["pending"]["at"] > 5000:
@@ -533,10 +596,11 @@ class Desk:
             if not frame or k not in specs:
                 if (
                     a["position"]
-                    and now - a["stamp"] > 20000
+                    and now - max(a["stamp"], self.boot) > 20000
                     and "exit" not in a["position"]
                 ):
                     a["exposed"] += 1
+                    a.setdefault("exitReason", "Kurslücke")
                     paper.stop(a, now)
                 continue
             if q[0] <= a["stamp"]:
@@ -551,12 +615,18 @@ class Desk:
                         rates[due] = feeds.funding(k, due)
                     except Exception:
                         self.s["errors"] += 1
+            before_spread = a.get("spread", 0)
             paper.apply_quote(
                 a, {k: (q[0], frame)}, specs, self.funding, self.blocked(a)
             )
+            if pos and a["position"] and a["position"].get("exit"):
+                a.setdefault("exitReason", "Risiko / Zeit")
             if not pos and a["position"]:
                 source = a["source"]
                 ref = source["reference"].get(a["pair"])
+                available = source.get("depth", {}).get(a["pair"])
+                if not available or abs(D(a["position"]["qty"])) > D(available):
+                    ref = None
                 price = float(a["position"]["price"])
                 a["drift"] = (
                     (price / float(source["px"]) - 1) * 10000 * source["direction"]
@@ -567,8 +637,39 @@ class Desk:
                     else None
                 )
                 a["execution"] = q[0] - source["checked"]
+                a["sourceQty"] = self.baseline[alias]["amounts"].get(
+                    a["position"]["coin"]
+                )
+                a.pop("exitReason", None)
+                if self.deck and not a.get("analysis"):
+                    self.deck["samples"] = (
+                        self.deck["samples"] + [dict(execution=a["execution"])]
+                    )[-1000:]
+                if a.get("analysis"):
+                    a["entrySpread"] = a["spread"] - before_spread
+                    size = abs(D(a["position"]["qty"]))
+                    reference = source.get("depth", {}).get(a["pair"])
+                    a["waiting"] = (
+                        float(
+                            (D(a["position"]["price"]) - D(ref))
+                            * D(a["position"]["qty"])
+                        )
+                        if ref and reference and size <= D(reference)
+                        else None
+                    )
+                    selection.opened(a, a["position"])
             if pos and not a["position"]:
                 profile(a, alias, q[0])
+                if a.get("analysis"):
+                    report = selection.closed(a, pos, q[0], frame)
+                    if report:
+                        self.changes.append(
+                            dict(
+                                analysis=report,
+                                label=a["label"],
+                                portfolio=a["portfolio"],
+                            )
+                        )
             if bool(pos) != bool(a["position"]):
                 self.changes.append(
                     dict(portfolio=a["portfolio"], trial=paper.public_leg(a), at=q[0])
@@ -580,7 +681,7 @@ class Desk:
         view = {
             k: v
             for k, v in s.items()
-            if k not in ("accounts", "seen", "delays", "events")
+            if k not in ("accounts", "seen", "delays", "events", "analysis")
         }
         view.update(
             stamp=now,
@@ -592,6 +693,10 @@ class Desk:
             median=statistics.median(delays) if delays else None,
             rows=[],
         )
+        if self.deck:
+            view["selection"] = selection.summary(s, self.groups, now)
+            self.deck["ready"] = len(self.baseline)
+            self.deck["queue"] = self.urgent.qsize()
         view["groups"] = dict(self.groups)
         view["verified"] = s.get("confirmed", 0)
         view["delaysCount"] = len(delays)
@@ -653,7 +758,9 @@ def run(engine):
             print("Public wallet directory pending", flush=True)
             time.sleep(60)
     with engine.lock:
-        desk = Desk(engine, engine.load("p48") or initial())
+        state = engine.load("p48") or initial()
+        selection.start(state, clock(), paper.ledger)
+        desk = Desk(engine, state)
     recent = [e["alias"] for e in engine.research.get("flow", {}).get("events", [])]
     people = dict(
         sorted(
@@ -685,7 +792,10 @@ def run(engine):
                             and t["seen"] < q[0] <= now
                             and q[0] - t["stamp"] <= 3000
                         ):
-                            t[venue] = q[4 if t["side"] > 0 else 1]
+                            t[venue] = q[3 if t["side"] > 0 else 1]
+                            t.setdefault("depth", {})[venue] = q[
+                                4 if t["side"] > 0 else 2
+                            ]
             desk.advance(now)
             if now - saved >= 2000 or desk.changes:
                 desk.groups = clusters(

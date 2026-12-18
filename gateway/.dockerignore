@@ -7,6 +7,7 @@
 !readiness.py
 !following.py
 !realtime.py
+!selection.py
 !sandbox.py
 !testnet_probe.py
 !reports.py
