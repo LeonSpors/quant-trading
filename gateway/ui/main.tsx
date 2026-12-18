@@ -51,16 +51,19 @@ import { Overview, Profiles } from "./workspace";
 import { ReportStatus, useResults } from "./results";
 import "./platform.css";
 
+import { Paper, paperViews } from "./paper";
+import "./paper.css";
+
 const pages = [
   "Übersicht",
-  "Portfolios",
+  "Varianten und Hebel",
   "Handelsregeln",
   "Märkte",
   "Kandidaten",
   "Ausführung",
-  "Portfoliorisiko",
+  "30-Tage-Simulation",
   "Dienste",
-  "Einstellungen",
+  "Sitzung und Kosten",
   "Profitability",
   "Intelligence",
   "Discovery",
@@ -72,8 +75,10 @@ const pages = [
   "Einstiege",
   "Marktphasen",
   "Paper-Konten",
-  "Profile",
+  "Archiventwürfe",
   "Vergleich",
+  "Positionen", "Orders", "Handelsjournal", "Konfiguration", "Revisionen",
+  "Aufteilung", "Risiko", "Archiv", "Studien", "Handelskonten",
 ];
 const paths = [
   "overview",
@@ -98,6 +103,8 @@ const paths = [
   "lab",
   "profiles",
   "comparison",
+  "positions", "orders", "journal", "manage", "versions",
+  "allocation", "limits", "archive", "studies", "accounts",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -1484,7 +1491,8 @@ function App() {
     [searching, openSearch] = useState(false),
     [term, find] = useState("");
   const page = Math.max(paths.indexOf(path), 0);
-  const localView = ["overview", "profiles", "comparison"].includes(paths[page]);
+  const paper = paperViews.includes(paths[page]);
+  const localView = paper || ["archive", "profiles", "comparison", "studies"].includes(paths[page]);
   const { data, live } = useFeed(!localView);
   useEffect(() => {
     const on = () => {
@@ -1510,7 +1518,7 @@ function App() {
   const [wide, expand] = useState(false);
   const group = groups.find(item => item.routes.includes(paths[page])) ?? groups[0];
   const link = (item: typeof group, i: number) => {
-    const Icon = [LayoutDashboard, Wallet, Layers, FlaskConical, Activity, ShieldCheck, Server][i];
+    const Icon = [LayoutDashboard, ArrowLeftRight, Layers, Wallet, FlaskConical, Activity, Server][i];
     return (
       <a
         key={item.title}
@@ -1551,7 +1559,7 @@ function App() {
           <div className="qp-crumb"><a href="#overview" aria-label="Quant · Startseite"><img src="/q.svg" width="27" height="27" alt="" /></a><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
-            {localView ? <strong>{path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
+            {localView ? <strong>{paper ? "Spot" : path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
             <strong className={live && !stale ? "up" : "warn"}>
               <Radio size={15} />
               {!live ? "Verbinden" : stale ? "Prüfen" : "Live"}
@@ -1560,7 +1568,7 @@ function App() {
           <div className="qp-quick">
             <button title="Suche (Strg+K)" aria-label="Suche" onClick={() => openSearch(true)}><Search size={16}/></button>
             <a href="#comparison" className={results.warning?"warn":""} title={results.warning?"Serverprüfung prüfen":"Prüfbericht und Vergleich"} aria-label="Vergleich"><ShieldCheck size={16}/><span>{results.warning?"Prüfung offen":"Vergleich"}</span></a>
-            <a href="#profiles" aria-label="Profil bearbeiten"><Plus size={16}/><span>Strategieprofil</span></a>
+            <a href="#manage" aria-label="Profil bearbeiten"><Plus size={16}/><span>Strategieprofil</span></a>
           </div>
         </header>
         {searching && <Modal title="Bereich suchen" close={() => {openSearch(false); find("")}}>
@@ -1575,14 +1583,16 @@ function App() {
           </div>
         </Modal>}
         <div className="qp-routes" role="navigation" aria-label={group.title}>
-          <h1>{path === "profiles" ? "Strategieprofile" : page === 0 ? "Archivübersicht" : pages[page]}</h1>
-          {group.routes.map(route => (
+          <h1>{page === 0 ? "Dashboard" : pages[page]}</h1>
+          {(group.title === "Research" ? group.routes.slice(0,4) : group.routes.length > 1 ? group.routes : []).map(route => (
             <a key={route} href={"#" + route} aria-current={route === paths[page] ? "page" : undefined}>
-              {route === "overview" ? "Archivläufe" : pages[paths.indexOf(route)]}
+              {pages[paths.indexOf(route)]}
             </a>
           ))}
         </div>
-        {paths[page] === "overview" ? <Overview drafts={drafts} results={results}/>
+        {paper ? <Paper path={paths[page]} />
+          : path === "studies" ? <section><h2>Unabhängige Kontrollläufe</h2><p>Diese Studien führen eigene Konten. Ihre Ergebnisse fließen nicht in die Spot-Konten ein.</p><div className="p27-studies">{group.routes.slice(4).map(r=><a key={r} href={"#"+r}>{pages[paths.indexOf(r)]} ↗</a>)}</div></section>
+          : path === "archive" ? <Overview drafts={drafts} results={results}/>
           : path === "profiles" ? <Profiles drafts={drafts} save={setDrafts}/>
           : path === "comparison" ? <><ReportStatus results={results} expanded/><SharedResults/></>
           : <Dashboard key={page + path + (tab || "")} page={path === "lab" ? 0 : page} tab={tab} data={data}/>}
