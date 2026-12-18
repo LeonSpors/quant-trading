@@ -43,6 +43,7 @@ class RealTimeTests(unittest.TestCase):
         d.receive("trade", "A", self.trade)
         d.receive("state", "A", self.base)
         d.receive("state", "A", dict(self.after, amounts={}))
+        d.advance(self.t + 500)
         self.assertEqual(d.s["unverified"], 1)
         self.assertFalse(d.s["events"])
         d.receive("down", "Hyperliquid", self.t)
@@ -76,6 +77,40 @@ class RealTimeTests(unittest.TestCase):
         self.assertFalse(rt.consensus([a], dict(b, stamp=60101), {}))
         group = rt.clusters(dict(rows=[dict(alias="a", correlation=[0.9, "b"])]), [])
         self.assertEqual(group["a"], group["b"])
+
+    def test_overtaken_trade(self):
+        d = self.desk
+        d.receive("state", "A", self.base)
+        d.receive("state", "A", self.after)
+        d.receive("trade", "A", self.trade)
+        d.advance(self.t + 500)
+        self.assertEqual(d.s["unverified"], 0)
+        self.assertEqual(d.s["events"][0]["kind"], "Mehr")
+
+    def test_first_sufficient_ask_and_recovery(self):
+        d = self.desk
+        key = "Hyperliquid/ETH"
+        self.engine.live_specs[key].update(
+            step=".001", size=".001", minimum="1", interval=3600000
+        )
+        d.receive("state", "A", self.base)
+        d.receive("trade", "A", self.trade)
+        d.receive("state", "A", self.after)
+        t = d.s["events"][0]["checked"]
+        a = next(a for a in d.all_accounts() if a["pending"])
+        for dt, depth in [(0, "1"), (1, ".0001"), (2, "1")]:
+            d.receive("book", key, [t + dt, "1440", "1", "1441", depth])
+            d.advance(t + dt)
+            self.assertEqual(bool(a["position"]), dt == 2)
+        self.assertEqual(a["execution"], 2)
+        d.save(t + 2)
+        restored = rt.Desk(self.engine, self.engine.load("p48"))
+        self.assertIn("A", restored.recover)
+        restored.receive("trade", "A", self.trade)
+        self.assertEqual(restored.s["duplicates"], 1)
+        d.receive("state", "A", dict(self.after, stamp=t + 3, amounts={}))
+        self.assertEqual(a["exitReason"], "Trade fehlt")
+        self.assertIn("exit", a["position"])
 
     def test_filter(self):
         a = dict(label=rt.RULES[2])

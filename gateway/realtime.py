@@ -81,7 +81,7 @@ def roster(engine):
     return people
 
 
-def stream(venue, people, queue, books):
+def stream(venue, people, queue):
     from simple_websocket import Client
 
     hl = venue == "Hyperliquid"
@@ -154,19 +154,31 @@ def stream(venue, people, queue, books):
                                 )
                 elif hl and r.get("channel") == "l2Book":
                     b, a = [s[0] for s in data["levels"]]
-                    books[venue + "/" + data["coin"]] = [
-                        data["time"],
-                        b["px"],
-                        b["sz"],
-                        a["px"],
-                        a["sz"],
-                    ]
+                    queue.put_nowait(
+                        (
+                            "book",
+                            venue + "/" + data["coin"],
+                            [
+                                data["time"],
+                                b["px"],
+                                b["sz"],
+                                a["px"],
+                                a["sz"],
+                            ],
+                        )
+                    )
                 elif not hl and r.get("type") == "snapshot":
-                    books[venue + "/" + data["s"].removesuffix("PERP")] = [
-                        r["ts"],
-                        *data["b"][0],
-                        *data["a"][0],
-                    ]
+                    queue.put_nowait(
+                        (
+                            "book",
+                            venue + "/" + data["s"].removesuffix("PERP"),
+                            [
+                                r["ts"],
+                                *data["b"][0],
+                                *data["a"][0],
+                            ],
+                        )
+                    )
                 elif r.get("success") is False or r.get("channel") == "error":
                     raise ValueError()
         except Exception:
@@ -235,12 +247,12 @@ def reconcile(prev, current, trades):
         ]
         if not rows and old == new:
             continue
-        if (
-            not rows
-            or len({t["side"] for t in rows}) > 1
-            or old + sum(D(t["size"]) * t["side"] for t in rows) != new
-        ):
-            results.append(dict(coin=coin, kind="Lücke"))
+        if not rows or old + sum(D(t["size"]) * t["side"] for t in rows) != new:
+            cause = "Mengenabweichung" if rows else "Trade fehlt"
+            results.append(dict(coin=coin, kind="Lücke", cause=cause))
+            continue
+        if len({t["side"] for t in rows}) > 1:
+            results.append(dict(coin=coin, kind="Gegenhandel"))
             continue
         last = max(rows, key=lambda t: t["stamp"])
         kind = (
@@ -358,6 +370,7 @@ class Desk:
         self.trades = {}
         self.urgent = Queue(100)
         self.waiting = set()
+        self.deferred = {}
         self.connected = {}
         self.groups = {}
         self.funding = {}
@@ -417,9 +430,10 @@ class Desk:
                 if (
                     active["coin"] == key
                     and active["alias"] == e["alias"]
-                    and e["kind"] in ("Weniger", "Zu", "Wechsel", "Lücke")
+                    and e["kind"]
+                    in ("Weniger", "Zu", "Wechsel", "Lücke", "Gegenhandel")
                 ):
-                    a.setdefault("exitReason", e["kind"])
+                    a.setdefault("exitReason", e.get("cause", e["kind"]))
                     paper.stop(a, now)
                 continue
             if (
@@ -454,8 +468,8 @@ class Desk:
                 budget=max(5, int(16 / max(1, e["lev"]))),
                 source=e,
             )
-            offer(a, dict(e, eligible=True), now)
-        if e["kind"] != "Lücke":
+            offer(a, dict(e, eligible=True, retryBook=True), now)
+        if "stamp" in e:
             s["confirmed"] = s.get("confirmed", 0) + 1
             s["events"] = [e] + s["events"][:99]
             self.changes.append(dict(signal=e))
@@ -463,6 +477,10 @@ class Desk:
 
     def receive(self, kind, name, value):
         s = self.s
+        if kind == "book":
+            if value[0] > self.books.get(name, [0])[0]:
+                self.books[name] = value
+            return
         if kind in ("down", "reset"):
             if kind == "down":
                 s["gaps"] += 1
@@ -472,6 +490,7 @@ class Desk:
                 if k.startswith(name + "/"):
                     self.books.pop(k, None)
             if name == "Hyperliquid":
+                self.deferred.clear()
                 self.baseline.clear()
                 self.trades.clear()
             if first:
@@ -483,7 +502,14 @@ class Desk:
             for a in self.all_accounts():
                 if name == "Hyperliquid" or name == a["pair"]:
                     if a["position"]:
-                        a["exposed"] += 1
+                        if "exit" not in a["position"]:
+                            a["exposed"] += 1
+                            a.setdefault(
+                                "exitReason",
+                                "Beobachtungslücke"
+                                if name == "Hyperliquid"
+                                else "Kurslücke",
+                            )
                     paper.stop(a, clock())
             return
         if kind == "failure":
@@ -526,6 +552,8 @@ class Desk:
                 except Full:
                     s["skipped"] += 1
             return
+        if kind == "state" and name in self.deferred:
+            self.receive("flush", name, self.deferred.pop(name)[1])
         self.waiting.discard(name)
         if not self.connected.get("Hyperliquid"):
             return
@@ -540,12 +568,29 @@ class Desk:
                 if qty * D(pos["qty"]) <= 0 or (
                     previous and abs(qty) < abs(D(previous))
                 ):
+                    a.setdefault("exitReason", "Reduktion bei Neustart")
                     paper.stop(a, clock())
                 elif self.deck:
                     self.deck["resumes"] += 1
                 a["sourceQty"] = str(qty)
         old = self.baseline.get(name)
         if old and old["stamp"] >= value["stamp"]:
+            return
+        # A snapshot can overtake public trades. Allow catch-up only when flat.
+        if (
+            kind == "state"
+            and old
+            and clock() - value["stamp"] < 600
+            and any(
+                e["kind"] == "Lücke"
+                for e in reconcile(old, value, self.trades.get(name, []))
+            )
+            and not any(
+                (a["position"] or a["pending"] or {}).get("alias") == name
+                for a in self.all_accounts(name)
+            )
+        ):
+            self.deferred[name] = (clock() + 200, value)
             return
         self.baseline[name] = value
         s["checks"] += 1
@@ -560,8 +605,12 @@ class Desk:
                 s["gaps"] += 1
             return
         for event in reconcile(old, value, batch):
-            if event["kind"] == "Lücke":
-                s["unverified"] += 1
+            if "stamp" not in event:
+                cause = event.get("cause", event["kind"])
+                counts = s.setdefault("exceptions", {})
+                counts[cause] = counts.get(cause, 0) + 1
+                if event["kind"] == "Lücke":
+                    s["unverified"] += 1
             else:
                 last = next(
                     t
@@ -575,6 +624,10 @@ class Desk:
             self.signal(dict(event, alias=name))
 
     def advance(self, now):
+        for name, (deadline, value) in list(self.deferred.items()):
+            if now >= deadline:
+                del self.deferred[name]
+                self.receive("flush", name, value)
         specs = self.engine.live_specs
         for a in self.all_accounts():
             active = a["position"] or a["pending"]
@@ -585,9 +638,13 @@ class Desk:
                 now - self.baseline.get(alias, {}).get("stamp", 0) > 600000
                 and not (alias in self.recover and now - self.boot < 30000)
             ):
+                a.setdefault(
+                    "exitReason",
+                    "Risiko / Zeit" if self.blocked(a) else "Beobachtungslücke",
+                )
                 paper.stop(a, now)
             if a["pending"] and now - a["pending"]["at"] > 5000:
-                readiness.reject(a, "Kurs veraltet")
+                readiness.reject(a, a["pending"].get("retry", "Folgekurs fehlt"))
             if not (a["position"] or a["pending"]):
                 continue
             k = paper.key_for(a)
@@ -635,6 +692,20 @@ class Desk:
                     (price / float(ref) - 1) * 10000 * source["direction"]
                     if ref
                     else None
+                )
+                self.changes.append(
+                    dict(
+                        fill=dict(
+                            portfolio=a["portfolio"],
+                            label=a["label"],
+                            alias=alias,
+                            checked=source["checked"],
+                            quote=q[0],
+                            ledger=clock(),
+                            depth=str(frame[5 if source["direction"] > 0 else 3]),
+                            size=a["position"]["qty"],
+                        )
+                    )
                 )
                 a["execution"] = q[0] - source["checked"]
                 a["sourceQty"] = self.baseline[alias]["amounts"].get(
@@ -769,15 +840,13 @@ def run(engine):
     )
     inbox = Queue(4096)
     for venue in feeds.VENUES:
-        Thread(
-            target=stream, args=(venue, people, inbox, desk.books), daemon=True
-        ).start()
+        Thread(target=stream, args=(venue, people, inbox), daemon=True).start()
     Thread(target=poll, args=(people, desk.urgent, inbox), daemon=True).start()
     saved = 0
     while True:
         try:
             try:
-                item = inbox.get(timeout=0.1)
+                item = inbox.get(timeout=0.02)
                 desk.receive(*item)
             except Empty:
                 pass

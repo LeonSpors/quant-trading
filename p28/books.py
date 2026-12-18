@@ -182,6 +182,10 @@ def step(a, coin, frame, t, spec, rates):
             if price * size < D(spec["minimum"])
             else None
         )
+        if reason in ("Tiefe", "Spread") and s.get("retryBook"):
+            s["retry"] = reason
+            a.update(pending=s, reason=reason)
+            return
         if reason:
             counts = a.setdefault("rejects", {})
             counts[reason] = counts.get(reason, 0) + 1
