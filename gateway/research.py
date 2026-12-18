@@ -227,6 +227,12 @@ def refresh_watch(engine):
 
 
 def monitor(engine, routes):
+    if __package__:
+        from .following import watch
+    else:
+        from following import watch
+    if os.getenv("PUBLIC_WATCH"):
+        Thread(target=watch, args=(engine,), daemon=True).start()
     Thread(target=refresh_watch, args=(engine,), daemon=True).start()
     while True:
         try:
