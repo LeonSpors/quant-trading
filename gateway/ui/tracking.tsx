@@ -213,6 +213,115 @@ function Controls({ p, d, ask }) {
     </section>
   );
 }
+function Selection({ data: s, p }) {
+  const book = s?.portfolios?.[p.id];
+  if (!book) return null;
+  const ms = (t) => (t == null ? "–" : fmt(t / 1000, 2) + " s");
+  const label = {
+    receive: "Stream",
+    verify: "Kontoprüfung",
+    total: "Gesamt bis Bestätigung",
+    execution: "Bestätigung bis Einstieg",
+  };
+  return (
+    <>
+      <h2>Geschwindigkeit · seit {when(s.start)}</h2>
+      <Table
+        head={["Messung", "Anzahl", "Median", "95. Perzentil", "Unter 2 s"]}
+        rows={Object.entries(s.after).map(([k, v]: [string, any]) => [
+          label[k],
+          v.n,
+          ms(v.median),
+          ms(v.p95),
+          pct(v.under / v.n),
+        ])}
+      />
+      <p>
+        Vor der Umstellung lag der Median bis zur Bestätigung bei{" "}
+        {ms(s.before.total?.median)}. Die Zeitfenster enthalten unterschiedliche
+        Signale. Ausführungen zählen je Variante und Konto.
+      </p>
+      <h2>Wallet-Auswahl · {p.capital} USDC</h2>
+      <p>
+        {book.selected.length
+          ? book.selected.join(" · ")
+          : "Noch keine Wallet qualifiziert"}{" "}
+        · Separater Paper-Lauf · {book.closed} Abschlüsse · {fmt(book.net, 4)}{" "}
+        USDC netto inklusive offener Positionen
+      </p>
+      <Table
+        head={[
+          "Wallet",
+          "Gruppe",
+          "Abschlüsse",
+          "Davon < 1 min",
+          "Gebühren",
+          "Netto realisiert",
+          "Mit offener Position¹",
+          "Max. DD¹",
+          "Vorherige Abschlüsse",
+          "Ohne Top 2²",
+          "Letztes Drittel²",
+          "Auswahl",
+        ]}
+        rows={book.rows.map((a) => [
+          a.alias,
+          a.group,
+          a.closed,
+          a.short,
+          fmt(a.fee, 4),
+          fmt(a.net, 4),
+          fmt(a.openNet, 4),
+          pct(a.maxDD),
+          a.basis,
+          fmt(a.adjusted, 4),
+          fmt(a.hold, 4),
+          a.eligible ? "Qualifiziert" : a.reason.join(" · "),
+        ])}
+      />
+      <p>
+        Je Wallet bis zu 200 letzte Abschlüsse. ¹ Seit Start des
+        Einzelvergleichs. ² Nur vergangene UTC-Tage. Mindestens zehn Abschlüsse
+        an drei Tagen, beide Teilzeiträume und Ergebnis ohne die zwei besten
+        Gewinne positiv. Netto muss die Gebühren übersteigen. Maximal fünf
+        Quellen, eine pro Gruppe.
+      </p>
+      <h2>Wann deckt die Bewegung die Kosten?</h2>
+      <Table
+        head={[
+          "Perspektive",
+          "Anzahl",
+          "Brutto",
+          "Gebühren",
+          "Spread",
+          "Funding",
+          "Netto",
+          "Schwelle bp",
+          "Wartekosten",
+          "Belege",
+        ]}
+        rows={book.costs.map((a) => [
+          a.label,
+          a.n,
+          ...["gross", "fees", "spread", "funding", "net"].map((k) =>
+            fmt(a[k], 4),
+          ),
+          fmt(a.threshold),
+          fmt(a.waiting, 4),
+          a.coverage + " / " + a.n,
+        ])}
+      />
+      <p>
+        Ein- und Ausstieg zeigen dieselben abgeschlossenen Einzelvergleiche aus
+        zwei Perspektiven. Nicht addieren. Die Schwelle ist der Median der
+        tatsächlichen Kosten relativ zum Einstiegswert. Wartekosten gegenüber
+        dem ersten beobachteten Kurs mit ausreichender Tiefe sind bereits im
+        Ergebnis enthalten. Frühere Kaufreferenzen ohne belegten Briefkurs
+        bleiben offen.
+      </p>
+    </>
+  );
+}
 function Pulse({ data: x, p }) {
   if (!x?.rows)
     return (
@@ -321,6 +430,7 @@ function Pulse({ data: x, p }) {
         Smart prüft Zeit, Kurs, Tiefe, Kosten, Hebel und bisherige Abschlüsse.
         Alle Varianten sind Paper-Läufe ohne Serverkosten. Echtgeld gesperrt.
       </p>
+      <Selection data={x.selection} p={p} />
       <h2>Wallet-Ergebnisse nach Kosten</h2>
       {ranked.length ? (
         <Table
