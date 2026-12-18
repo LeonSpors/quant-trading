@@ -554,6 +554,8 @@ class Engine:
         self.lock = Lock()
         self.store = store
         self.last_board = 0
+        self.live_specs = {}
+        self.pulse = {}
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript("""
           pragma journal_mode=WAL;
@@ -649,6 +651,7 @@ class Engine:
             out = {k: v for k, v in self.s.items() if k not in ("history", "items")}
             out.update(
                 self.research,
+                pulse=self.pulse,
                 modes=MODES,
                 items=[],
                 discord=bool(os.getenv("PAPER_DISCORD_PATH")),
@@ -903,6 +906,7 @@ class Engine:
                                 specs.update(tether_specs())
                             except Exception:
                                 print("USDT reference data unavailable", flush=True)
+                        self.live_specs=specs
                         check = begin + 3600
                     self.tick(pool, specs)
                 except Exception as exc:

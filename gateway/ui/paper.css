@@ -56,6 +56,24 @@
 .p44-order p {
   margin-top: 4px;
 }
+.p27 .p48 {
+  margin: 18px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+}
+.p48 article {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(125deg, #b2ed4615, transparent);
+}
+.p48 article strong {
+  color: var(--accent);
+  margin: 8px 0;
+}
+.p27 section p + h2,
+.p27 section details + h2 {
+  margin-top: 22px;
+}
 .p27 strong {
   font:
     550 clamp(26px, 3vw, 37px) "Geist Variable",

@@ -233,6 +233,11 @@ def monitor(engine, routes):
         from following import watch
     if os.getenv("PUBLIC_WATCH"):
         Thread(target=watch, args=(engine,), daemon=True).start()
+        if __package__:
+            from .realtime import run
+        else:
+            from realtime import run
+        Thread(target=run,args=(engine,),daemon=True).start()
     Thread(target=refresh_watch, args=(engine,), daemon=True).start()
     while True:
         try:
