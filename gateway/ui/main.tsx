@@ -79,6 +79,7 @@ const pages = [
   "Vergleich",
   "Positionen", "Orders", "Handelsjournal", "Konfiguration", "Revisionen",
   "Aufteilung", "Risiko", "Archiv", "Studien", "Handelskonten",
+  "Wallet Following", "Spot-Kurse",
 ];
 const paths = [
   "overview",
@@ -105,6 +106,7 @@ const paths = [
   "comparison",
   "positions", "orders", "journal", "manage", "versions",
   "allocation", "limits", "archive", "studies", "accounts",
+  "following", "quotes",
 ];
 const aliases = {
   "/mission.html": "portfolios",
@@ -1559,7 +1561,7 @@ function App() {
           <div className="qp-crumb"><a href="#overview" aria-label="Quant · Startseite"><img src="/q.svg" width="27" height="27" alt="" /></a><b>Quant</b><span>/</span>{group.title}</div>
           <div className="badges">
             <span>Paper</span>
-            {localView ? <strong>{paper ? "Spot" : path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
+            {localView ? <strong>{paper ? (path === "following" ? "Perps" : "Konten") : path === "profiles" ? "Entwurf" : "Archiv"}</strong> :
             <strong className={live && !stale ? "up" : "warn"}>
               <Radio size={15} />
               {!live ? "Verbinden" : stale ? "Prüfen" : "Live"}

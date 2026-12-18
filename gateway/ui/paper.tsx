@@ -3,6 +3,8 @@ import { Activity, ArrowUpRight, Radio, ShieldCheck } from "lucide-react";
 
 export const paperViews = [
   "overview",
+  "following",
+  "quotes",
   "manage",
   "versions",
   "accounts",
@@ -211,6 +213,296 @@ function Edit({ account: a, save }) {
   );
 }
 
+function useFollowing(enabled: boolean) {
+  const [state, set] = useState(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/follow", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok || res.redirected) throw Error();
+        const x = await res.json();
+        if (!x.paper || !Array.isArray(x.books)) throw Error();
+        if (active) set(x);
+      } catch {
+        if (active) set(null);
+      }
+    };
+    load();
+    const t = setInterval(load, 5000);
+    return () => {
+      active = false;
+      clearInterval(t);
+    };
+  }, [enabled]);
+  return state;
+}
+function Accounts({ data, follow, detail }) {
+  const [capital, setCapital] = useState(200),
+    [rule, select] = useState("Wallet"),
+    [venue, pick] = useState("Bybit");
+  const modes = Array.from(
+    new Set<string>(follow?.books.map((a) => a.mode) ?? []),
+  );
+  const spot = rule === "Spot" || !follow;
+  const list = spot
+    ? data.venues.flatMap((v) => v.accounts)
+    : follow.books.filter((a) => a.mode === rule);
+  const selected = list.filter((a) => a.capital === capital);
+  const age = follow ? data.now - follow.updated : Infinity;
+  const stale = (a) =>
+    age > 25000 ||
+    (a.position &&
+      data.now - (follow.quotes[a.venue + "/" + a.position.coin]?.[0] ?? 0) >
+        25000);
+  const walletOK =
+    follow &&
+    follow.scans > 0 &&
+    !follow.partial &&
+    data.now - follow.cursor < 160000 &&
+    data.now < follow.until &&
+    age < 25000;
+  if (detail && !follow)
+    return (
+      <section role="status">
+        Wallet-Daten ausstehend · automatischer Neuversuch
+      </section>
+    );
+  return (
+    <>
+      <div className="p28-tools">
+        <div className="p28-select">
+          <select
+            aria-label="Vergleich auswählen"
+            value={spot ? "Spot" : rule}
+            onChange={(e) => select(e.target.value)}
+          >
+            {!detail && <option value="Spot">Spot · aktive Profile</option>}
+            {modes.map((m) => (
+              <option key={m} value={m}>
+                Perp · {m === "Wallet" ? "Wallet Following" : m}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="p28-switch">
+          {[120, 200].map((n) => (
+            <button
+              key={n}
+              aria-pressed={capital === n}
+              onClick={() => setCapital(n)}
+            >
+              {n} USDC
+            </button>
+          ))}
+        </div>
+      </div>
+      {!follow && (
+        <p role="status">
+          Wallet-Daten ausstehend · Spot-Konten bleiben verfügbar.
+        </p>
+      )}
+      <div className="p28-pair">
+        {selected.map((a) => {
+          const net = +a.equity - capital;
+          const current = spot
+            ? data.venues.find((v) => v.venue === a.venue).fresh
+            : !stale(a);
+          const side = spot
+            ? +a.qty
+              ? "Long"
+              : status(a)
+            : a.position
+              ? (+a.position.qty > 0 ? "Long " : "Short ") + a.position.coin
+              : a.reason;
+          return (
+            <article className="p28-card qp-chart" key={a.id}>
+              <div className="p28-line">
+                <b>{a.venue}</b>
+                <span>
+                  {spot ? "Spot" : "Perpetual"} · {a.mode}
+                </span>
+              </div>
+              <div className="p28-number">
+                {num(a.equity)} <small>USDC</small>
+              </div>
+              <div className="p28-line">
+                <span className="qp-net">
+                  {net > 0 ? "+" : ""}
+                  {num(net)} USDC · {num((net / capital) * 100)} %
+                </span>
+                <b>{current ? side : "Veraltet"}</b>
+              </div>
+              <div className="p28-stats">
+                <div>
+                  Start<b>{a.capital} USDC</b>
+                </div>
+                <div>
+                  Max. DD¹<b>{num(+a.maxDD * 100)} %</b>
+                </div>
+                <div>
+                  Gebühren<b>{num(a.fees, 4)}</b>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <div className="p27-info">
+        <span>
+          ¹ Beobachteter Rückgang · getrennte Paper-Konten, kein Gesamtsaldo
+        </span>
+        <a href={detail ? "#overview" : "#following"}>
+          {detail ? "Dashboard" : "Wallet Following"} <ArrowUpRight size={14} />
+        </a>
+      </div>
+      {follow && (
+        <section>
+          <div className="p27-title">
+            <h2>Wallet Following</h2>
+            <span className={walletOK ? "up" : "warn"}>
+              {walletOK
+                ? "Erfassung aktiv"
+                : data.now >= follow.until
+                  ? "Erfassung beendet"
+                  : follow.scans === 0 && !follow.partial
+                    ? "Erster Abruf"
+                    : "Daten prüfen"}
+            </span>
+          </div>
+          <div className="p28-counts">
+            {[
+              ["Pool", follow.pool],
+              ["Engere Auswahl", follow.eligible],
+              ["Einstiege erkannt", follow.signals],
+              ["In Prüfung", follow.waiting],
+              ["Bestätigt", follow.confirmed],
+              ["Abgelaufen", follow.expired],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <small>{k}</small>
+                <b>{v}</b>
+              </div>
+            ))}
+          </div>
+          <p>
+            {follow.scans
+              ? "Letzter Abruf bis " + time(follow.cursor)
+              : "Noch kein vollständiger Abruf"}{" "}
+            · {follow.missing} fehlende Wallet-Minuten · {follow.gaps}{" "}
+            Kursunterbrechungen
+          </p>
+          {detail && (
+            <>
+              <p>
+                Die engere Auswahl nutzt mindestens vier Stunden historische
+                Haltedauer. „Pool 24“ testet die gesamte Gruppe. Bestätigung
+                nach fünf weiteren abgeschlossenen Minuten. Ausführung
+                frühestens beim nächsten beobachteten Orderbuch. Feste Rangliste
+                bis {time(follow.cutoff)} aus abgeschlossenen Tagen. Neue
+                Wallet-Signale werden bis {time(follow.until)} aufgenommen.
+              </p>
+              <Rows
+                head={[
+                  "Signal",
+                  "Wallet",
+                  "Markt",
+                  "Richtung",
+                  "Gruppe",
+                  "Bestätigt",
+                ]}
+                rows={follow.recent.map((r) => [
+                  time(r.stamp),
+                  r.alias.slice(0, 8),
+                  r.coin,
+                  r.direction > 0 ? "Long" : "Short",
+                  r.eligible ? "Eng" : "Pool",
+                  r.confirmed ? "Ja" : "Nein",
+                ])}
+              />
+            </>
+          )}
+        </section>
+      )}
+      {detail && follow && (
+        <>
+          <section>
+            <div className="p27-title">
+              <h2>Strategievergleich · {capital} USDC</h2>
+              <div className="p28-switch">
+                {["Bybit", "Hyperliquid"].map((v) => (
+                  <button
+                    key={v}
+                    aria-pressed={venue === v}
+                    onClick={() => pick(v)}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Rows
+              head={[
+                "Regel",
+                "Netto",
+                "Max. DD",
+                "Abschlüsse",
+                "Reduziert",
+                "Verpasst",
+                "Status",
+              ]}
+              rows={follow.books
+                .filter((a) => a.venue === venue && a.capital === capital)
+                .map((a) => [
+                  a.mode,
+                  num(+a.equity - a.capital, 4),
+                  num(+a.maxDD * 100) + " %",
+                  a.closed,
+                  a.scaled,
+                  a.missed,
+                  stale(a) ? "Veraltet" : a.reason,
+                ])}
+            />
+            <p>
+              Alle neun Regeln laufen parallel je Handelsplatz und Kapital.
+              Wallet-Limit halbiert erneute Einstiege derselben Wallet binnen 30
+              Tagen. DD-Bremse reduziert ab 10 % auf die Hälfte und ab 15 % auf
+              ein Viertel. Kombiniert wendet beide Faktoren an. Ab 19 % sperrt
+              das Konto weitere Einstiege.
+            </p>
+            <p>
+              Perpetuals · Modellkosten je Seite 5,5 bp bei Bybit und 4,5 bp bei
+              Hyperliquid. Funding mit veröffentlichtem Satz und beobachtetem
+              Mittelkurs. Offene oder veraltete Bewertungen sind vorläufig.
+              Keine Serverkosten.
+            </p>
+          </section>
+          <section>
+            <h2>Perpetual-Journal</h2>
+            <Rows
+              head={["Zeit", "Konto", "Markt", "Aktion", "Menge", "Kurs"]}
+              rows={follow.trades
+                .filter((t) => t.id.startsWith(venue + "-" + capital + "-"))
+                .map((t) => [
+                  time(t.stamp),
+                  t.id,
+                  t.coin,
+                  t.kind,
+                  t.qty,
+                  num(t.price, 5),
+                ])}
+            />
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
 export function Paper({ path }) {
   const [data, set] = useState(null),
     [error, fail] = useState(false),
@@ -236,6 +528,17 @@ export function Paper({ path }) {
       clearInterval(t);
     };
   }, []);
+  const follow = useFollowing(
+    [
+      "overview",
+      "following",
+      "positions",
+      "orders",
+      "journal",
+      "limits",
+      "allocation",
+    ].includes(path),
+  );
   if (!data || error)
     return (
       <section role="status">
@@ -263,12 +566,15 @@ export function Paper({ path }) {
     <div className="p27">
       <div className="p27-info">
         <span className={current === 2 ? "up" : "warn"}>
-          <Radio size={15} /> {current}/2 Feeds aktuell
+          <Radio size={15} /> {current}/2 Spot-Feeds aktuell
         </span>
         <span>Nur Paper · USDC · keine Echtgeldorders</span>
         <span>{time(data.now)}</span>
       </div>
-      {(overview || path === "accounts") && (
+      {(overview || path === "following") && (
+        <Accounts key={path} data={data} follow={follow} detail={!overview} />
+      )}
+      {(path === "quotes" || path === "accounts") && (
         <div className="p27-cards">
           {data.venues.map((v) => (
             <section key={v.venue}>
@@ -278,7 +584,7 @@ export function Paper({ path }) {
                   ● {v.fresh ? v.pair : "Feed prüfen"}
                 </span>
               </div>
-              {overview ? (
+              {path === "quotes" ? (
                 <>
                   <strong>
                     {v.quote ? num((+v.quote[1] + +v.quote[3]) / 2) : "—"}{" "}
@@ -321,7 +627,7 @@ export function Paper({ path }) {
       {overview && (
         <section>
           <div className="p27-title">
-            <h2>Paper-Konten</h2>
+            <h2>Spot-Konten</h2>
             <a href="#manage">
               Strategie wählen <ArrowUpRight size={15} />
             </a>
@@ -348,14 +654,18 @@ export function Paper({ path }) {
           />
           <p>
             Vier unabhängige Vergleiche. Kontowerte enthalten offene Positionen
-            zum Geldkurs. Kein Hebel, keine Serverkosten. Kurven zeigen
-            Marktpreise.
+            zum Geldkurs. Kein Hebel, keine Serverkosten. Die Spot-Kurven unter
+            Märkte zeigen Marktpreise.
           </p>
         </section>
       )}
       {path === "manage" && (
         <section>
-          <h2>Strategie zuweisen</h2>
+          <h2>Spot-Strategie zuweisen</h2>
+          <p>
+            Für parallele Long/Short-Varianten siehe{" "}
+            <a href="#following">Wallet Following</a>.
+          </p>
           <div className="p27-picker">
             {accounts.map((x) => (
               <button
@@ -399,6 +709,86 @@ export function Paper({ path }) {
           />
         </section>
       )}
+      {follow &&
+        ["positions", "orders", "limits", "allocation", "journal"].includes(
+          path,
+        ) && (
+          <section>
+            <div className="p27-title">
+              <h2>Perpetuals</h2>
+              <a href="#following">Alle Varianten ↗</a>
+            </div>
+            {path === "positions" ? (
+              <Rows
+                head={[
+                  "Konto",
+                  "Markt",
+                  "Menge",
+                  "Einstieg",
+                  "Funding",
+                  "Status",
+                ]}
+                rows={follow.books
+                  .filter((a) => a.position)
+                  .map((a) => [
+                    a.id,
+                    a.position.coin,
+                    a.position.qty,
+                    a.position.price,
+                    num(a.funding, 5),
+                    a.reason,
+                  ])}
+              />
+            ) : path === "orders" ? (
+              <Rows
+                head={["Konto", "Markt", "Richtung"]}
+                rows={follow.books
+                  .filter((a) => a.pending || a.position?.exit)
+                  .map((a) => [
+                    a.id,
+                    a.pending?.coin || a.position.coin,
+                    a.position?.exit
+                      ? "Ausstieg"
+                      : a.pending.direction > 0
+                        ? "Long"
+                        : "Short",
+                  ])}
+              />
+            ) : path === "journal" ? (
+              <Rows
+                head={["Zeit", "Konto", "Markt", "Aktion", "Kurs"]}
+                rows={follow.trades.map((t) => [
+                  time(t.stamp),
+                  t.id,
+                  t.coin,
+                  t.kind,
+                  t.price,
+                ])}
+              />
+            ) : (
+              <Rows
+                head={[
+                  "Konto",
+                  "Wert",
+                  "Max. DD",
+                  "Gebühren",
+                  "Funding",
+                  "Lücken mit Position",
+                ]}
+                rows={follow.books
+                  .filter((a) => a.position || a.closed)
+                  .map((a) => [
+                    a.id,
+                    num(a.equity),
+                    num(a.maxDD * 100) + " %",
+                    num(a.fees, 4),
+                    num(a.funding, 5),
+                    a.exposed,
+                  ])}
+              />
+            )}
+          </section>
+        )}
       {path === "positions" && (
         <section>
           <h2>Offene Spot-Positionen</h2>
@@ -438,7 +828,7 @@ export function Paper({ path }) {
       )}
       {(overview || path === "journal") && (
         <section>
-          <h2>Paper-Journal</h2>
+          <h2>Spot-Journal</h2>
           <Rows
             head={["Zeit", "Konto", "Richtung", "Kurs", "Menge", "Gebühr"]}
             rows={data.trades
