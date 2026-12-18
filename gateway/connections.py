@@ -107,6 +107,13 @@ def agent_box(data):
         raise Refused("agent") from None
 
 
+def taker(value):
+    bps = Decimal(value) * 10000
+    if not bps.is_finite() or not 0 <= bps <= 100:
+        raise Refused("fees")
+    return float(bps)
+
+
 def observe(venue, link, ip):
     permission = "read"
     extra = {}
@@ -161,6 +168,11 @@ def observe(venue, link, ip):
                 )
                 mode = read(INFO, {"type": "userAbstraction", "user": link["address"]})
                 extra["detail"]["mode"] = mode
+                fees = read(INFO, {"type": "userFees", "user": owner})
+                extra["taker"] = dict(
+                    perp=taker(fees["userCrossRate"]),
+                    spot=taker(fees["userSpotCrossRate"]),
+                )
             except Exception:
                 extra.setdefault("detail", None)
     else:
@@ -230,6 +242,21 @@ def observe(venue, link, ip):
             except Exception:
                 detail["partial"] = True
             detail["positions"] = positions
+            try:
+                rates = {}
+                for kind, category, symbol in (
+                    ("perp", "linear", "BTCPERP"),
+                    ("spot", "spot", "BTCUSDC"),
+                ):
+                    rate = get(
+                        "/v5/account/fee-rate",
+                        "category=" + category + "&symbol=" + symbol,
+                    )["list"][0]
+                    if rate["symbol"] == symbol:
+                        rates[kind] = taker(rate["takerFeeRate"])
+                extra["taker"] = rates
+            except Exception:
+                pass
         field = "walletBalance"
     if not isinstance(rows, list):
         raise Refused("source")
@@ -329,6 +356,7 @@ class Connections:
                             "role",
                             "agentStatus",
                             "detail",
+                            "taker",
                         )
                         if k in entry
                     },

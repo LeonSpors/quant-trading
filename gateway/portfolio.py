@@ -17,8 +17,10 @@ from p28 import feeds
 from p28.books import RULES, TECH, offer, step, mark
 
 if __package__:
+    from . import readiness as rd
     from .plans import configure, clock, signals
 else:
+    import readiness as rd
     from plans import configure, clock, signals
 
 DAY = 86400000
@@ -203,6 +205,8 @@ def record(a, event, p):
     else:
         pnl = float(D(a["cash"]) - D(a["base"]))
         event["net"] = pnl
+        if a.get("trial"):
+            a["topTwo"] = sorted(a["topTwo"] + [max(0, pnl)], reverse=True)[:2]
         a["best"] = max(a["best"], pnl)
         a["profits"] += max(0, pnl)
         a["losses"] += min(0, pnl)
@@ -222,7 +226,11 @@ def record(a, event, p):
 def key_for(a):
     if a["spot"]:
         return a["pair"] + "/spot"
-    return a["pair"] + "/" + (a["position"] or a["pending"] or {"coin": "BTC"})["coin"]
+    return (
+        a["pair"]
+        + "/"
+        + (a["position"] or a["pending"] or {"coin": a.get("target", "BTC")})["coin"]
+    )
 
 
 def prepare(a, recent, now):
@@ -247,7 +255,7 @@ def apply_quote(a, frames, specs, rates, block, p=None):
             pending_off(a)
         return
     stamp, frame = frames[key]
-    if stamp <= a["stamp"]:
+    if stamp <= a["stamp"] or a.get("trial") and stamp <= a["started"]:
         return
     if block:
         pending_off(a)
@@ -264,7 +272,18 @@ def apply_quote(a, frames, specs, rates, block, p=None):
             return
         event = core.step(a, frame, stamp)
     else:
-        event = step(a, key.split("/")[1], frame, stamp, specs[key], rates.get(key, {}))
+        spec = specs[key]
+        a["minimum"] = float(rd.minimum(spec, frame[4]))
+        if a.get("trial"):
+            spec = dict(spec, bps=a["rate"])
+        event = step(a, key.split("/")[1], frame, stamp, spec, rates.get(key, {}))
+        if (
+            a.get("trial")
+            and a["mode"] in TECH
+            and a["pending"]
+            and a["pending"]["at"] == stamp
+        ):
+            rd.filter_entry(a, frame, spec)
     if event:
         mid = (frame[2] + frame[4]) / 2
         a["spread"] = float(
@@ -326,6 +345,11 @@ def execute(p, frames, specs, rates, now, halt):
         if halt or p["halt"]:
             stop(a, now)
         apply_quote(a, frames, specs, rates, halt or p["halt"], None)
+    for a in p.get("lab", []):
+        rd.choose(a, frames, specs)
+        if halt or p["halt"] or a["locked"]:
+            stop(a, now)
+        apply_quote(a, frames, specs, rates, halt or p["halt"] or a["locked"])
     p["stale"] = stale
     if not stale and (not p["series"] or now - p["series"][-1][0] >= 60000):
         p["series"].append([now, p["equity"]])
@@ -381,19 +405,23 @@ def fetch_frames(state, specs, pool, now, shared):
     keys = set()
     due = {}
     for p in state["items"]:
-        for a in p["legs"] + p["bench"]:
+        for a in p["legs"] + p["bench"] + p.get("lab", []):
             k = key_for(a)
             keys.add(k)
+            if a["label"] == "Marktwahl":
+                keys.update(a["pair"] + "/" + c for c in ("BTC", "ETH"))
             if (
                 a["position"]
                 and a["position"]["due"] <= now
                 and (k, a["position"]["due"]) not in due
             ):
                 due[k, a["position"]["due"]] = pool.submit(
-                    feeds.funding, k, a["position"]["due"]
+                    rd.limited, 20, feeds.funding, k, a["position"]["due"]
                 )
     jobs = {
-        k: pool.submit(feeds.quote, k) for k in keys if k in specs and k not in shared
+        k: pool.submit(rd.limited, 2, feeds.quote, k)
+        for k in keys
+        if k in specs and k not in shared
     }
     quotes = {k: q for k, q in shared.items() if k in keys and k in specs}
     try:
@@ -478,6 +506,13 @@ def public_leg(a):
         "grossNet",
         "delay",
         "spread",
+        "minimum",
+        "rejects",
+        "scaled",
+        "started",
+        "rate",
+        "feeSource",
+        "budget",
     )
     return {k: a[k] for k in keep if k in a}
 
@@ -565,7 +600,7 @@ class Engine:
                 s["halt"] = cmd["halt"]
                 s["revision"] += 1
                 for p in s["items"]:
-                    for a in p["legs"] + p["bench"]:
+                    for a in p["legs"] + p["bench"] + p.get("lab", []):
                         if s["halt"]:
                             stop(a, clock())
             else:
@@ -603,10 +638,16 @@ class Engine:
             )
             for p in self.s["items"]:
                 row = {
-                    k: v for k, v in p.items() if k not in ("legs", "bench", "series")
+                    k: v
+                    for k, v in p.items()
+                    if k not in ("legs", "bench", "lab", "series")
                 }
                 for group in ("legs", "bench"):
                     row[group] = [public_leg(a) for a in p[group]]
+                row["lab"] = [
+                    public_leg(a) | rd.evidence(a, self.s["stamp"])
+                    for a in p.get("lab", [])
+                ]
                 row["series"] = p["series"][:: max(1, len(p["series"]) // 120)]
                 daily = self.db.execute(
                     "select day,value from daily where id=? order by day desc limit 32",
@@ -641,6 +682,7 @@ class Engine:
             recent = None
         now = clock()
         s["offline"] = recent is None
+        linked = {}
         if self.store:
             linked = self.store.snapshot()["cards"]
             if "hlsub" in linked and not any(
@@ -657,19 +699,71 @@ class Engine:
             p["region"] == "usdt" for p in s["items"]
         ):
             s["items"].extend(portfolio("usdt", n) for n in (180, 500))
+        board = self.research.get("wallets", {})
+        selected = {
+            w["alias"]: w
+            for w in board.get("rows", [])
+            if w.get("selected")
+            and board["cut"] == now // DAY * DAY
+            and board.get("published", now) <= now
+        }
         for p in s["items"]:
+            rd.setup(p, ledger, now)
+            card = linked.get(p["region"], {})
+            p["feesObserved"] = (
+                card.get("taker")
+                if not card.get("error") and 0 <= now - card.get("stamp", 0) < 300000
+                else None
+            )
             for a in p["legs"] + p["bench"]:
                 if a["capital"]:
                     prepare(a, recent, now)
+            for a in p["lab"]:
+                if "rate" not in a or (
+                    a["feeSource"] == "Modell" and not a["closed"] and not position(a)
+                ):
+                    observed = (p["feesObserved"] or {}).get("perp")
+                    a["rate"] = (
+                        observed
+                        if observed is not None
+                        else specs[a["pair"] + "/BTC"]["bps"]
+                    )
+                    a["feeSource"] = "Konto" if observed is not None else "Modell"
+                candidates = recent
+                if a["label"] == "Dynamischer Pool":
+                    candidates = (
+                        None
+                        if recent is None
+                        else [
+                            dict(x, eligible=True)
+                            for x in recent
+                            if x["alias"] in selected
+                            and x["stamp"] > board["published"]
+                        ]
+                    )
+                    if not selected:
+                        pending_off(a)
+                        if not position(a):
+                            a["reason"] = "Pool wartet"
+                    if a["pending"] and a["pending"]["alias"] not in selected:
+                        pending_off(a)
+                prepare(a, candidates, now)
+                if a["label"] == "Dynamischer Pool" and a["pending"]:
+                    leverage = selected[a["pending"]["alias"]]["leverage"]
+                    a["budget"] = max(5, int(16 / max(1, leverage)))
         frames, rates = fetch_frames(s, specs, pool, now, shared)
         now = clock()
         events = []
         for p in s["items"]:
             before = p["events"][:]
+            prior = [(a["closed"], bool(a["position"]), a["missed"]) for a in p["lab"]]
             old = p["halt"]
             last = p.get("dayKey")
             week = p.get("weekKey")
             execute(p, frames, specs, rates, now, s["halt"])
+            for a, status in zip(p["lab"], prior):
+                if status != (a["closed"], bool(a["position"]), a["missed"]):
+                    events.append(dict(portfolio=p["id"], trial=public_leg(a)))
             if old != p["halt"]:
                 notice(s, p["id"] + " · " + p["reason"])
             if last is not None and last != p["dayKey"]:
@@ -722,9 +816,19 @@ class Engine:
         if any(
             a["reason"] == "Funding offen"
             for p in s["items"]
-            for a in p["legs"] + p["bench"]
+            for a in p["legs"] + p["bench"] + p.get("lab", [])
         ):
             s["issues"].append("Funding offen")
+        if any(now - a["stamp"] > 20000 for p in s["items"] for a in p["lab"]):
+            s["issues"].append("Vergleichskurs fehlt")
+        s["deferred"] = rd.denied
+        s["quality"] = (
+            "Gestört"
+            if s["issues"]
+            else "Lücke"
+            if s["gaps"] > previous["gaps"]
+            else "Aktuell"
+        )
         for issue in s["issues"]:
             if issue not in previous.get("issues", []):
                 notice(s, issue)

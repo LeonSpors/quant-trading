@@ -13,11 +13,17 @@ from p27.accounts import read, INFO
 from p28.feeds import DAY, COINS
 
 
+if __package__:
+    from . import readiness as rd
+else:
+    import readiness as rd
+
+
 def wallet(person, cut):
     address = person["address"]
-    points = dict(read(INFO, dict(type="portfolio", user=address)))["perpMonth"][
-        "pnlHistory"
-    ]
+    data = dict(rd.limited(20, read, INFO, dict(type="portfolio", user=address)))
+    points = data["perpMonth"]["pnlHistory"]
+    normalized = rd.returns(data["perpAllTime"], cut)
     end = {}
     for t, value in sorted(points):
         if t < cut and math.isfinite(float(value)):
@@ -26,6 +32,7 @@ def wallet(person, cut):
     wins = [v for v in daily.values() if v > 0]
     sample = dict(
         alias=person["alias"],
+        windows=rd.windows(normalized, cut),
         eligible=person["eligible"],
         days=len(daily),
         pnl=sum(daily.values()),
@@ -39,14 +46,16 @@ def wallet(person, cut):
     )
     try:
         time.sleep(12)
-        state = read(INFO, dict(type="clearinghouseState", user=address))[
-            "marginSummary"
-        ]
+        state = rd.limited(
+            2, read, INFO, dict(type="clearinghouseState", user=address)
+        )["marginSummary"]
         equity = float(state["accountValue"])
         if equity > 0:
             sample["leverage"] = float(state["totalNtlPos"]) / equity
         time.sleep(12)
-        fills = read(
+        fills = rd.limited(
+            60,
+            read,
             INFO,
             dict(
                 type="userFillsByTime",
@@ -56,6 +65,7 @@ def wallet(person, cut):
             ),
         )
         if len(fills) < 2000:
+            sample["actions"] = rd.activity(fills)
             for side in ("Long", "Short"):
                 sample[side] = sum(
                     float(f["closedPnl"]) - float(f["fee"])
@@ -69,10 +79,10 @@ def wallet(person, cut):
             raise
     except Exception:
         pass
-    return sample, daily
+    return sample, normalized
 
 
-def board():
+def board(progress=None):
     cut = int(time.time() * 1000) // DAY * DAY
     people = json.loads(Path(os.environ["PUBLIC_WATCH"]).read_text())["people"]
     rows = []
@@ -87,6 +97,16 @@ def board():
             rows.append((dict(alias=person["alias"], days=0, score=None), {}))
         except Exception:
             rows.append((dict(alias=person["alias"], days=0, score=None), {}))
+        if progress:
+            progress(
+                dict(
+                    processed=i + 1,
+                    total=len(people),
+                    cut=cut,
+                    rows=[x for x, _ in rows],
+                )
+            )
+    rd.rank(rows)
     for a, x in rows:
         pairs = []
         for b, y in rows:
@@ -108,9 +128,10 @@ def board():
             a["correlation"] = max(pairs)
     return dict(
         cut=cut,
+        published=int(time.time() * 1000),
         rows=sorted(
             [a for a, _ in rows],
-            key=lambda a: (a["score"] is not None, a["score"] or 0),
+            key=lambda a: (a["selected"], a.get("quality", -1)),
             reverse=True,
         ),
     )
@@ -196,8 +217,10 @@ def refresh_watch(engine):
     while True:
         time.sleep(120)
         try:
-            report = board()
-            engine.publish(dict(wallets=report))
+            report = board(
+                lambda scan: engine.publish(dict(scan=json.loads(json.dumps(scan))))
+            )
+            engine.publish(dict(wallets=report, scan=None))
         except Exception:
             print("Wallet report deferred", flush=True)
         time.sleep(3600)
@@ -209,6 +232,8 @@ def monitor(engine, routes):
         try:
             summary = studies(routes)
             check = False
+            probes = {}
+            start = time.monotonic()
             try:
                 book = read(
                     "https://api.hyperliquid-testnet.xyz/info",
@@ -217,12 +242,39 @@ def monitor(engine, routes):
                 check = (
                     book["coin"] == "BTC"
                     and all(book["levels"])
+                    and 0
+                    < float(book["levels"][0][0]["px"])
+                    < float(book["levels"][1][0]["px"])
                     and abs(time.time() * 1000 - book["time"]) < 60000
                 )
             except Exception:
                 pass
+            probes["Hyperliquid"] = dict(
+                ok=bool(check), ms=round(1000 * (time.monotonic() - start))
+            )
+            start = time.monotonic()
+            ok = False
+            try:
+                response = read(
+                    "https://api-testnet.bybit.com/v5/market/orderbook?category=linear&symbol=BTCPERP&limit=1"
+                )
+                b = response["result"]
+                ok = (
+                    response["retCode"] == 0
+                    and b["s"] == "BTCPERP"
+                    and 0 < float(b["b"][0][0]) < float(b["a"][0][0])
+                    and abs(time.time() * 1000 - int(b["ts"])) < 60000
+                )
+            except Exception:
+                pass
+            probes["Bybit"] = dict(ok=ok, ms=round(1000 * (time.monotonic() - start)))
             engine.publish(
-                dict(studies=summary, testnet=check, checked=int(time.time() * 1000))
+                dict(
+                    studies=summary,
+                    testnet=check,
+                    probes=probes,
+                    checked=int(time.time() * 1000),
+                )
             )
         except Exception:
             print("Research refresh unavailable", flush=True)

@@ -217,6 +217,55 @@ function Studies({ d, p, report }) {
     <>
       <section>
         <h2>
+          P39 · Forward-Vergleich · {p.capital} {p.currency}
+        </h2>
+        <Table
+          head={[
+            "Variante",
+            "Markt",
+            "Minimum¹",
+            "Taker bp",
+            "Netto",
+            "Ohne Top 2",
+            "Max. DD",
+            "Abschlüsse",
+            "Signal → Einstieg",
+            "Ablehnungen",
+            "Status",
+            "Offene Kriterien",
+          ]}
+          rows={(p.lab || []).map((a) => [
+            a.label,
+            a.market || "–",
+            fmt(a.minimum),
+            fmt(a.rate, 2) + " · " + (a.feeSource || "–"),
+            fmt(net(a)),
+            fmt(a.adjusted),
+            pct(a.maxDD),
+            a.closed,
+            a.delay ? fmt(a.delay / 1000, 1) + " s" : "–",
+            Object.entries(a.rejects || {})
+              .map(([k, v]) => k + " × " + v)
+              .join(", ") || "–",
+            a.reason,
+            a.missing.join(" · ") || "Manuell prüfen",
+          ])}
+        />
+        <p>
+          Seit {when(p.lab?.[0]?.started)} · Maximal 16 % Einsatz je Lauf. ¹
+          Mindestwert zum aktuellen Briefkurs mit Mengenraster. Marktwahl weicht
+          bei zu kleinem BTC-Budget auf ETH aus. Netto enthält offene
+          Positionen, Gebühren und Funding. Keine Serverkosten. Der
+          Gebührenvergleich nutzt BTC als Referenz.
+        </p>
+        <p>
+          Konto · Taker in Basispunkten · Perp {fmt(p.feesObserved?.perp)} ·
+          Spot {fmt(p.feesObserved?.spot)}. Kontrollläufe behalten ihr
+          ursprüngliches Kostenmodell.
+        </p>
+      </section>
+      <section>
+        <h2>
           Einzelvergleich · {p.capital} {p.currency} je Strategie
         </h2>
         <Table
@@ -304,6 +353,13 @@ function Wallets({ d, follow }) {
           "Tage",
           "Perp-PnL USD",
           "Ohne besten Tag",
+          "30 T",
+          "60 T",
+          "90 T",
+          "DD 30 T",
+          "Punkte / 80",
+          "Pool",
+          "Neu / Mehr / Weniger / Zu / Wechsel (7 T)",
           "Gewinntage",
           "Top-Tag",
           "Hebel bei Abruf",
@@ -311,11 +367,20 @@ function Wallets({ d, follow }) {
           "Short 7T",
           "Korrelation",
         ]}
-        rows={(d.wallets?.rows || []).map((w) => [
+        rows={(d.scan?.rows || d.wallets?.rows || []).map((w) => [
           w.alias + (w.eligible ? " •" : ""),
           w.days,
           fmt(w.days ? w.pnl : null),
           fmt(w.score),
+          ...[30, 60, 90].map((n) => pct(w.windows?.[n]?.net)),
+          pct(w.windows?.[30]?.dd),
+          fmt(w.quality),
+          w.selected ? "Ausgewählt" : w.exclusion || "Prüfung",
+          w.actions
+            ? ["open", "add", "reduce", "close", "flip"]
+                .map((k) => w.actions[k] || 0)
+                .join(" / ")
+            : "–",
           w.winDays,
           pct(w.concentration),
           fmt(w.leverage),
@@ -327,11 +392,19 @@ function Wallets({ d, follow }) {
         ])}
       />
       <p>
-        Bis {when(d.wallets?.cut)} · Abgeschlossene UTC-Tage aus dem letzten
-        Monat. Rang ab 14 Tagesdifferenzen nach absolutem Ergebnis ohne besten
-        Gewinntag. Höchste paarweise Korrelation der Tagesergebnisse. Long und
-        Short zeigen Schließungen der beobachteten Märkte abzüglich
-        Schließgebühren. Kein automatischer Wechsel des Kernpools (•).
+        {d.scan
+          ? "Zwischenstand " +
+            d.scan.processed +
+            " / " +
+            d.scan.total +
+            " · Auswahl erst nach vollständigem Scan"
+          : "Letzte Auswertung"}{" "}
+        · Bis {when(d.scan?.cut || d.wallets?.cut)} · Rendite aus
+        aufeinanderfolgenden Tagesbeobachtungen relativ zum Vorwert des Kontos.
+        Lücken bleiben offen. Maximal fünf Wallets, je eine pro stark
+        korrelierter Gruppe. Der USD-Wert ohne besten Tag dient nur zum
+        Vergleich. Long und Short zeigen Schließungen der beobachteten Märkte
+        abzüglich Schließgebühren. Kein automatischer Wechsel des Kernpools (•).
       </p>
       <Table
         head={["Signalzeit", "Wallet", "Markt", "Richtung", "Bestätigung"]}
@@ -600,6 +673,25 @@ export function Tracking({ path, follow }) {
           {tab === 5 && (
             <section>
               <h2>System · {d.freeGB ?? "–"} GB frei</h2>
+              <p>
+                Kursqualität · {d.quality || "Prüfung"} · {d.deferred ?? 0}{" "}
+                zurückgestellte API-Abrufe seit Neustart
+              </p>
+              <h2>P40 · Öffentliche Testnet-Orderbücher</h2>
+              <Table
+                head={["Handelsplatz", "Lesetest", "Antwortzeit"]}
+                rows={Object.entries(d.probes || {}).map(
+                  ([name, v]: [string, any]) => [
+                    name,
+                    v.ok ? "Erfolgreich" : "Prüfen",
+                    v.ms + " ms",
+                  ],
+                )}
+              />
+              <p>
+                Keine privaten Testorders. Orderabgleich und Ausführung bleiben
+                ungeprüft. Echtgeldhandel gesperrt.
+              </p>
               <p>
                 {d.gaps} Kurslücken · Hyperliquid-Testnet{" "}
                 {d.testnet ? "Lesetest erfolgreich" : "ungeprüft oder gestört"}{" "}
