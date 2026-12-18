@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { Testnet } from "./testnet";
 import { Connections } from "./connections";
 import { Activity, ShieldCheck } from "lucide-react";
 
@@ -480,7 +481,7 @@ export function Tracking({ path, follow }) {
     [cap, size] = useState(180),
     [region, pick] = useState("global"),
     [tab, show] = useState(target[path] ?? 0),
-    [real, toggle] = useState(false);
+    [real, toggle] = useState(0);
   const [report, archive] = useState<any>(),
     [cmd, ask] = useState<any>(),
     [msg, note] = useState(""),
@@ -542,12 +543,8 @@ export function Tracking({ path, follow }) {
     <>
       <div className="p28-tools">
         <div className="p28-switch">
-          {["Paper", "Echtkonten"].map((x, i) => (
-            <button
-              key={x}
-              aria-pressed={real === !!i}
-              onClick={() => toggle(!!i)}
-            >
+          {["Paper", "Echtkonten", "Testnet"].map((x, i) => (
+            <button key={x} aria-pressed={real === i} onClick={() => toggle(i)}>
               {x}
             </button>
           ))}
@@ -563,7 +560,9 @@ export function Tracking({ path, follow }) {
         )}
         <small>Keine Echtgeldorders</small>
       </div>
-      {real ? (
+      {real === 2 ? (
+        <Testnet />
+      ) : real ? (
         <Connections overview />
       ) : (
         <>
@@ -744,9 +743,8 @@ export function Tracking({ path, follow }) {
                 )}
               />
               <p>
-                Private Bybit-Testnet-Prüfung separat über das Testprogramm.
-                Keine privaten Testorders im Dashboard. Orderabgleich und
-                Ausführung bleiben ungeprüft. Echtgeldhandel gesperrt.
+                Private Bybit-Testnet-Prüfung über den Tab Testnet.
+                Echtgeldhandel gesperrt.
               </p>
               <p>
                 {d.gaps} Kurslücken · Hyperliquid-Testnet{" "}

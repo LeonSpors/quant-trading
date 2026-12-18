@@ -1,4 +1,4 @@
-"""Standalone Bybit testnet only. No dashboard route or access to saved accounts."""
+"""Bybit testnet client and standalone command line probe."""
 
 import argparse
 from decimal import Decimal as D, ROUND_DOWN, ROUND_UP
@@ -10,7 +10,7 @@ import re
 import time
 import sys
 from urllib.parse import urlencode
-from urllib.request import build_opener, HTTPRedirectHandler, Request
+from urllib.request import build_opener, HTTPRedirectHandler, Request, ProxyHandler
 
 BASE = "https://api-testnet.bybit.com/v5/"
 PAIR = dict(category="spot", symbol="BTCUSDT")
@@ -39,6 +39,7 @@ def client(key, secret):
                 "execution/list",
                 "market/orderbook",
                 "market/instruments-info",
+                "user/query-api",
                 "account/wallet-balance",
             )
         )
@@ -64,7 +65,7 @@ def client(key, secret):
             payload.encode() if post else None,
             headers,
         )
-        with build_opener(Direct()).open(req, timeout=6) as response:
+        with build_opener(ProxyHandler({}), Direct()).open(req, timeout=6) as response:
             result = json.loads(response.read(1000000))
         require(result["retCode"] == 0)
         return result["result"]
@@ -146,7 +147,7 @@ def settle(get, link):
                 get("order/cancel", query, True)
             continue
         report = get("execution/list", dict(PAIR, orderId=row["orderId"], limit=100))
-        require(not report.get("nextPageCursor"))
+        require(len(report["list"]) < 100 or not report.get("nextPageCursor"))
         return reconcile(row, report["list"])
     raise TimeoutError()
 

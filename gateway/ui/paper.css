@@ -19,6 +19,43 @@
   background:
     radial-gradient(ellipse at 0 0, #c6f85209, transparent 70%), var(--panel);
 }
+.p44 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.p44 .p44-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.p44 button,
+.p44 a,
+.p44 label {
+  margin-top: 12px;
+}
+.p44 dialog {
+  width: min(420px, 92vw);
+  background: var(--panel);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px;
+}
+.p44 dialog::backdrop {
+  background: #000b;
+}
+.p44 label {
+  display: block;
+}
+.p44-order {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.p44-order p {
+  margin-top: 4px;
+}
 .p27 strong {
   font:
     550 clamp(26px, 3vw, 37px) "Geist Variable",
