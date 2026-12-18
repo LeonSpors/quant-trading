@@ -44,3 +44,25 @@ The installable app requires a connection and stores no offline snapshots.
 
 To update the private interface while experiments continue, use
 `docker compose -f compose.paper.yaml -f compose.private.yaml up -d --build --no-deps --wait gateway`.
+
+## Private account observations
+
+The single-user gateway supports one Bybit EU, one Bybit Global and one
+Hyperliquid connection concurrently. Set ACCOUNT_MASTER from an independent
+Fernet key in the runtime secret store. Keep this key separate from the
+encrypted volume. Mount a dedicated persistent directory at ACCOUNT_DIR
+(default /run/connections), mode 0700 owned by UID 10001. Set ACCOUNT_IP to
+the verified public egress IPv4. Without a master key the endpoint fails closed.
+Keep request bodies out of logs at every proxy. TLS terminates at the proxy.
+Losing the master key requires reconnecting accounts with a fresh store.
+
+In Handelskonten, use a system-generated HMAC key restricted to read-only
+and the single displayed IP. Enter only a public account address for
+Hyperliquid. Test performs a fresh read without saving. Connect verifies
+again before atomic encrypted storage. The dashboard reads Unified USDC
+wallet balances or Hyperliquid spot USDC on demand with a two-minute cache.
+An empty spot balance does not prove wallet ownership. Disconnect removes
+the local entry. Revoke the corresponding key separately on Bybit.
+No account data enters the paper workers or authorizes orders.
+
+Run gateway.test_connections with the gateway dependencies installed.

@@ -19,8 +19,10 @@ from flask import Flask, Response, redirect, request, send_from_directory
 from flask_sock import Sock
 
 if __package__:
+    from .connections import Connections, Refused
     from .reports import read_json, unpack, validated
 else:
+    from connections import Connections, Refused
     from reports import read_json, unpack, validated
 
 DIST = Path(__file__).parent / "ui" / "dist"
@@ -493,6 +495,34 @@ def create_app(verifier=None, host=None):
             path="/",
         )
         return result
+
+    connections = Connections()
+    changes = deque()
+
+    @app.route("/api/connections", methods=["GET", "POST"])
+    def account_links():
+        if not connections.cipher:
+            return {"error": "storage"}, 503
+        try:
+            if request.method != "POST":
+                return connections.snapshot()
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or not isinstance(data.get("password"), str):
+                return {"error": "input"}, 400
+            with lock:
+                now = time.monotonic()
+                while changes and changes[0] <= now - 300:
+                    changes.popleft()
+                if len(changes) >= 15:
+                    return {"error": "limit"}, 429
+                changes.append(now)
+                if not hmac.compare_digest(password_hash(data.pop("password"), salt), digest):
+                    return {"error": "password"}, 403
+            return connections.change(data)
+        except Refused as exc:
+            return {"error": str(exc)}, 422
+        except Exception:
+            return {"error": "storage"}, 503
 
     @app.get("/api/follow")
     @app.route("/api/paper", methods=["GET", "POST"])
