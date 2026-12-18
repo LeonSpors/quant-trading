@@ -83,7 +83,7 @@ def configure(region, current, data):
     return current
 
 
-def signals():
+def signals(quotes=None):
     client = HTTPConnection("wallet-paper", 8790, timeout=3)
     try:
         client.request("GET", "/paper")
@@ -92,6 +92,10 @@ def signals():
             return None
         feed = json.loads(res.read(512001))
         now = clock()
+        if quotes is not None and feed.get("paper") is True:
+            for key, q in feed.get("quotes", {}).items():
+                if 0 <= now - q[0] <= 16000:
+                    quotes[key] = q
         if (
             feed["paper"] is not True
             or feed["partial"]

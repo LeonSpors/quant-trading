@@ -306,7 +306,7 @@ function Wallets({ d, follow }) {
           "Ohne besten Tag",
           "Gewinntage",
           "Top-Tag",
-          "Hebel jetzt",
+          "Hebel bei Abruf",
           "Long 7T",
           "Short 7T",
           "Korrelation",

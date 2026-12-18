@@ -13,6 +13,39 @@ from gateway.portfolio import Engine, risk, update, portfolio, DEFAULT, DAY
 
 
 class PaperPortfolios(unittest.TestCase):
+    def test_watch_spacing_and_backoff(self):
+        from . import research
+        from urllib.error import HTTPError
+
+        with (
+            patch.dict(os.environ, PUBLIC_WATCH="unused"),
+            patch.object(
+                Path,
+                "read_text",
+                return_value='{"people":[{"alias":"a"},{"alias":"b"}]}',
+            ),
+            patch.object(research.time, "sleep") as pause,
+            patch.object(research, "wallet") as wallet,
+        ):
+            wallet.return_value = ({"alias": "a", "score": None}, {})
+            research.board()
+            pause.assert_called_once_with(75)
+            wallet.reset_mock()
+            wallet.side_effect = HTTPError("https://example.invalid", 429, "", {}, None)
+            with self.assertRaises(HTTPError):
+                research.board()
+            self.assertEqual(wallet.call_count, 1)
+
+    def test_shared_books_do_not_request_duplicate_quotes(self):
+        from .portfolio import fresh_state, fetch_frames
+        from unittest.mock import Mock
+
+        pool = Mock()
+        shared = {"Bybit/BTC": None, "Hyperliquid/BTC": None}
+        with patch("gateway.portfolio.fetch_spot", return_value={}):
+            fetch_frames(fresh_state(), shared, pool, 0, shared)
+        pool.submit.assert_not_called()
+
     def test_isolation(self):
         engine = Engine(":memory:")
         data = engine.view()
