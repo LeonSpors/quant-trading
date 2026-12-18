@@ -66,6 +66,61 @@ class AccountTests(unittest.TestCase):
         return response
 
     @patch("gateway.connections.read")
+    def test_subaccount_and_agent(self, read):
+        self.login()
+        main, sub, agent, other = ["0x" + secrets.token_hex(20) for _ in range(4)]
+        user = {"role": "user"}
+        child = {"role": "subAccount", "data": {"master": main}}
+        approved = {"role": "agent", "data": {"user": main}}
+        balance = {"balances": []}
+        read.side_effect = [
+            approved,
+            user,
+            balance,
+            [{"name": "Paper", "master": main, "subAccountUser": sub}],
+            {"role": "subAccount", "data": {"master": other}},
+            child,
+            balance,
+            child,
+            {"role": "agent", "data": {"user": other}},
+            balance,
+            child,
+            approved,
+            balance,
+            child,
+            approved,
+            balance,
+            child,
+            balance,
+        ]
+        self.assertEqual(self.post(venue="hl", address=agent).json["error"], "identity")
+        self.assertEqual(self.post(venue="hl", address=main).status_code, 200)
+
+        def send(action, **data):
+            return self.post(venue="hlsub", action=action, **data)
+
+        self.assertEqual(
+            send("children", password=None).json["children"][0]["address"], sub
+        )
+        self.assertEqual(send("test", address=sub).json["error"], "subaccount")
+        self.assertEqual(send("connect", address=sub).status_code, 200)
+        self.assertEqual(send("agent", agent=agent).json["error"], "agent")
+        self.assertTrue(send("agentTest", agent=agent, password=None).json["verified"])
+        self.assertNotIn("agent", Connections().load()["hlsub"])
+        self.assertEqual(send("agent", agent=agent, password=None).status_code, 403)
+        r = send("agent", agent=agent)
+        self.assertEqual(r.json["cards"]["hlsub"]["agentStatus"], "verified")
+        self.assertNotIn(agent.encode(), r.data)
+        self.assertEqual(send("agent", agent="").status_code, 200)
+        self.assertNotIn("agent", Connections().load()["hlsub"])
+        self.assertTrue(
+            all(
+                call.args[0] == "https://api.hyperliquid.xyz/info"
+                for call in read.call_args_list
+            )
+        )
+
+    @patch("gateway.connections.read")
     def test_auth(self, read):
         self.assertEqual(self.post().status_code, 303)
         self.login()
@@ -135,7 +190,10 @@ class AccountTests(unittest.TestCase):
     @patch("gateway.connections.read")
     def test_regions_storage_and_disconnect(self, read):
         self.login()
-        read.side_effect = [self.info, self.wallet] * 3 + [{"balances": []}]
+        read.side_effect = [self.info, self.wallet] * 3 + [
+            {"role": "user"},
+            {"balances": []},
+        ]
         self.assertEqual(self.post(action="test").json["usdc"], "7.23")
         self.assertFalse(self.path.exists())
         for venue, host in HOSTS.items():

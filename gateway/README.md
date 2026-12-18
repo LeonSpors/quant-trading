@@ -48,7 +48,9 @@ To update the private interface while experiments continue, use
 ## Private account observations
 
 The single-user gateway supports one Bybit EU, one Bybit Global and one
-Hyperliquid connection concurrently. Set ACCOUNT_MASTER from an independent
+Hyperliquid main account plus one of its subaccounts concurrently.
+The dashboard hides Bybit EU while preserving its stored account and plans.
+Set ACCOUNT_MASTER from an independent
 Fernet key in the runtime secret store. Keep this key separate from the
 encrypted volume. Mount a dedicated persistent directory at ACCOUNT_DIR
 (default /run/connections), mode 0700 owned by UID 10001. Set ACCOUNT_IP to
@@ -66,6 +68,16 @@ wallet balances or Hyperliquid spot USDC on demand with a two-minute cache.
 An empty spot balance does not prove wallet ownership. Disconnect removes
 the local entry. Revoke the corresponding key separately on Bybit.
 No account data enters the paper workers or authorizes orders.
+
+MetaMask can supply the public main address through eth_requestAccounts.
+Manual address entry remains available. Quant checks the account role and
+lists existing subaccounts from Hyperliquid. A missing main address can
+still run a virtual plan. Create eligible subaccounts on Hyperliquid.
+The separate Agent control checks a public agent address against its
+master via userRole. This verifies the association only. It does not
+establish wallet ownership, grant signing authority or limit the agent
+to a particular subaccount. Removing the association in Quant leaves the
+exchange approval intact. Never enter private keys or recovery phrases.
 
 ## Account paper plans
 

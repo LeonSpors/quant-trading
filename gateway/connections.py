@@ -53,11 +53,70 @@ def access(info):
     return "trade"
 
 
+INFO = "https://api.hyperliquid.xyz/info"
+
+
+def public_address(value):
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch("0x[0-9a-fA-F]{40}", value)
+        or not int(value, 16)
+    ):
+        raise Refused("address")
+    return value.lower()
+
+
+def role(address):
+    return read(INFO, {"type": "userRole", "user": address})
+
+
+def children(master):
+    rows = read(INFO, {"type": "subAccounts", "user": master})
+    if rows is None:
+        return []
+    return [
+        {"name": row["name"][:64], "address": public_address(row["subAccountUser"])}
+        for row in rows
+        if public_address(row["master"]) == master.lower()
+    ]
+
+
+def check_agent(agent, master):
+    result = role(agent)
+    if (
+        result.get("role") != "agent"
+        or result.get("data", {}).get("user", "").lower() != master.lower()
+    ):
+        raise Refused("agent")
+
+
 def observe(venue, link, ip):
     permission = "read"
-    if venue == "hl":
+    extra = {}
+    if venue in ("hl", "hlsub"):
+        owner = link.get("master", link["address"])
+        identity = role(link["address"])
+        if venue == "hlsub":
+            if (
+                identity.get("role") != "subAccount"
+                or identity.get("data", {}).get("master", "").lower() != owner.lower()
+            ):
+                raise Refused("subaccount")
+        elif identity.get("role") not in ("user", "missing", "subAccount"):
+            raise Refused("identity")
+        elif identity["role"] == "subAccount":
+            owner = public_address(identity["data"]["master"])
+        extra["role"] = identity["role"]
+        if link.get("agent"):
+            try:
+                check_agent(link["agent"], owner)
+                extra["agentStatus"] = "verified"
+            except Refused:
+                extra["agentStatus"] = "invalid"
+            except Exception:
+                extra["agentStatus"] = "unknown"
         rows = read(
-            "https://api.hyperliquid.xyz/info",
+            INFO,
             {"type": "spotClearinghouseState", "user": link["address"]},
         )["balances"]
         field = "total"
@@ -97,7 +156,12 @@ def observe(venue, link, ip):
     amount = Decimal(next((r[field] for r in rows if r["coin"] == "USDC"), "0"))
     if not amount.is_finite() or abs(amount) > 10**18:
         raise Refused("source")
-    return {"usdc": str(amount), "stamp": int(time.time() * 1000), "access": permission}
+    return {
+        "usdc": str(amount),
+        "stamp": int(time.time() * 1000),
+        "access": permission,
+        **extra,
+    }
 
 
 def validate(venue, data):
@@ -105,15 +169,8 @@ def validate(venue, data):
     if not isinstance(name, str) or not re.fullmatch(r"[\w .-]{1,32}", name.strip()):
         raise Refused("name")
     link = {"name": name.strip()}
-    if venue == "hl":
-        address = data.get("address")
-        if (
-            not isinstance(address, str)
-            or not re.fullmatch("0x[0-9a-fA-F]{40}", address)
-            or not int(address, 16)
-        ):
-            raise Refused("address")
-        link["address"] = address
+    if venue in ("hl", "hlsub"):
+        link["address"] = public_address(data.get("address"))
     else:
         for field in ("key", "secret"):
             value = data.get(field)
@@ -183,7 +240,14 @@ class Connections:
                     "plan": link.get("plan"),
                     **{
                         k: entry[k]
-                        for k in ("usdc", "stamp", "error", "access")
+                        for k in (
+                            "usdc",
+                            "stamp",
+                            "error",
+                            "access",
+                            "role",
+                            "agentStatus",
+                        )
                         if k in entry
                     },
                 }
@@ -195,7 +259,10 @@ class Connections:
 
     def change(self, data):
         venue, action = data.get("venue"), data.get("action")
-        if venue not in (*HOSTS, "hl") or action not in (
+        if venue not in (*HOSTS, "hl", "hlsub") or action not in (
+            "children",
+            "agent",
+            "agentTest",
             "test",
             "connect",
             "remove",
@@ -206,6 +273,32 @@ class Connections:
             raise Refused("busy")
         try:
             links = self.load()
+            if action == "children":
+                if venue != "hlsub" or "hl" not in links:
+                    raise Refused("subaccount")
+                return {"children": children(links["hl"]["address"])}
+            if action in ("agent", "agentTest"):
+                if venue not in ("hl", "hlsub") or venue not in links:
+                    raise Refused("agent")
+                candidate = links[venue].copy()
+                if data.get("agent") == "" and action == "agent":
+                    candidate.pop("agent", None)
+                else:
+                    candidate["agent"] = public_address(data.get("agent"))
+                result = observe(venue, candidate, self.ip)
+                if "agent" in candidate and result.get("agentStatus") != "verified":
+                    raise Refused("agent")
+                if action == "agentTest":
+                    return {"verified": True}
+                with self.lock:
+                    links = self.load()
+                    if "agent" in candidate:
+                        links[venue]["agent"] = candidate["agent"]
+                    else:
+                        links[venue].pop("agent", None)
+                    self.save(links)
+                    self.cache[venue] = {**result, "next": time.monotonic() + 120}
+                return self.snapshot()
             if action == "plan":
                 if not os.getenv("PAPER_PLANS") == "1" or venue not in links:
                     raise Refused("plan")
@@ -226,8 +319,20 @@ class Connections:
                 if venue in links:
                     raise Refused("exists")
                 link = validate(venue, data)
+                if venue == "hlsub":
+                    if "hl" not in links:
+                        raise Refused("subaccount")
+                    link["master"] = links["hl"]["address"]
+                if (
+                    venue == "hl"
+                    and "hlsub" in links
+                    and links["hlsub"]["master"].lower() != link["address"]
+                ):
+                    raise Refused("subaccount")
                 try:
                     result = observe(venue, link, self.ip)
+                    if venue == "hl" and result.get("role") == "subAccount":
+                        raise Refused("identity")
                 except Refused:
                     raise
                 except Exception:
