@@ -1,6 +1,7 @@
 *
 !app.py
 !connections.py
+!plans.py
 !reports.py
 !login.html
 !ui/

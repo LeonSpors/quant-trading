@@ -76,6 +76,47 @@ class AccountTests(unittest.TestCase):
         read.assert_not_called()
 
     @patch("gateway.connections.read")
+    def test_password_only_for_changes(self, read):
+        self.login()
+        self.payload.pop("password")
+        self.info["result"].update(
+            readOnly=0, permissions={"Spot": ["SpotTrade"], "Wallet": []}
+        )
+        read.side_effect = [self.info, self.wallet]
+
+        def send(action):
+            return self.client.post(
+                "/api/connections",
+                base_url=ORIGIN,
+                headers={"Origin": ORIGIN},
+                json=self.payload | {"action": action},
+            )
+
+        self.assertEqual(send("test").json["access"], "trade")
+        for action in ("connect", "plan", "remove"):
+            self.assertEqual(send(action).status_code, 403)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(read.call_count, 2)
+
+    @patch("gateway.connections.read")
+    def test_trade_scope(self, read):
+        self.login()
+        for group, scope in [
+            ("Wallet", "Withdraw"),
+            ("Wallet", "AccountTransfer"),
+            ("Other", "Order"),
+        ]:
+            self.info["result"].update(
+                readOnly=0, permissions={"Spot": ["SpotTrade"], group: [scope]}
+            )
+            read.return_value = self.info
+            self.assertEqual(self.post().json["error"], "permissions")
+        self.info["result"]["permissions"] = {"ContractTrade": ["Order", "Position"]}
+        read.side_effect = [self.info, self.wallet]
+        self.assertEqual(self.post().json["cards"]["eu"]["access"], "trade")
+        self.assertEqual(read.call_count, 5)
+
+    @patch("gateway.connections.read")
     def test_refuse_and_redact(self, read):
         self.login()
         for flags, reason in [

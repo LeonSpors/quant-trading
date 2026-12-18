@@ -56,13 +56,32 @@ the verified public egress IPv4. Without a master key the endpoint fails closed.
 Keep request bodies out of logs at every proxy. TLS terminates at the proxy.
 Losing the master key requires reconnecting accounts with a fresh store.
 
-In Handelskonten, use a system-generated HMAC key restricted to read-only
-and the single displayed IP. Enter only a public account address for
-Hyperliquid. Test performs a fresh read without saving. Connect verifies
-again before atomic encrypted storage. The dashboard reads Unified USDC
+In Handelskonten, restrict a system-generated HMAC key to the displayed IP.
+Prefer read-only access. A write key scoped exclusively to spot or contract
+trading is also accepted. This increases the impact of a credential leak.
+The gateway signs only key inspection and balance reads. Enter only a public
+address for Hyperliquid. Testing requires a session and saves nothing.
+Connect rechecks access after password confirmation. The dashboard reads Unified USDC
 wallet balances or Hyperliquid spot USDC on demand with a two-minute cache.
 An empty spot balance does not prove wallet ownership. Disconnect removes
 the local entry. Revoke the corresponding key separately on Bybit.
 No account data enters the paper workers or authorizes orders.
 
-Run gateway.test_connections with the gateway dependencies installed.
+## Account paper plans
+
+Set PAPER_PLANS=1 in a single gateway worker. Mount the matching p27 and
+p28 packages read-only under a common PYTHONPATH directory. Allow public
+market reads and GET /paper on wallet-paper:8790. Each linked account can
+run one independent USDC perpetual simulation. Both Bybit regions use the
+global reference feed. Virtual capital is independent of private balances.
+Wallet modes consume new confirmed signals during the P28 observation window.
+Technical modes use BTC. Funding uses published rates and observed midpoints.
+
+The position cap applies to the lesser of cash and starting capital. Exchange
+minimums can prevent entries. Drawdown locks stop entries and request an exit
+at a subsequent executable quote. Gaps, costs and depth can increase losses.
+Pausing entries leaves exits active. Changing strategy or capital while flat
+starts a new ledger. Disconnecting deletes the linked plan. The encrypted
+store retains the latest 20 executions per current plan.
+
+Run gateway.test_connections and gateway.test_plans with gateway dependencies.
