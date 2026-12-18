@@ -57,7 +57,7 @@ def configure(region, current, data):
     ):
         raise Refused("position")
     if not current or capital != current["capital"] or mode != current["mode"]:
-        venue = "Hyperliquid" if region == "hl" else "Bybit"
+        venue = "Hyperliquid" if region in ("hl", "hlsub") else "Bybit"
         current = next(x for x in books() if x["venue"] == venue and x["mode"] == mode)
         current.update(
             id=region,

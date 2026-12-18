@@ -523,7 +523,7 @@ def create_app(verifier=None, host=None):
                     return {"error": "limit"}, 429
                 changes.append(now)
                 password = data.pop("password", None)
-                if data.get("action") != "test" and (
+                if data.get("action") not in ("test","children","agentTest") and (
                     not isinstance(password, str)
                     or not hmac.compare_digest(password_hash(password, salt), digest)
                 ):

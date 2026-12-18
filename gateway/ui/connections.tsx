@@ -2,8 +2,18 @@ import { Plan } from "./plan";
 import React, { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 
-const platforms = { eu: "Bybit EU", global: "Bybit Global", hl: "Hyperliquid" };
+const platforms = {
+  global: "Bybit Global",
+  hl: "Hyperliquid",
+  hlsub: "Hyperliquid Unterkonto",
+};
 const errors = {
+  identity:
+    "Bitte die öffentliche Hauptadresse aus MetaMask eingeben. Agent- und Unterkontoadressen gehören in die separaten Felder.",
+  agent:
+    "Hyperliquid bestätigt diesen Agenten für das Hauptkonto nicht. Öffentliche Agent-Adresse und Freigabe prüfen.",
+  subaccount:
+    "Unterkonto und Hauptkonto müssen zusammengehören. Bitte die Verbindung prüfen.",
   plan: "Bitte ganze Werte und mindestens 10 USDC je Einsatz wählen.",
   position: "Bei offener Position ist nur eine Einstiegspause möglich.",
   revision: "Plan wurde inzwischen geändert. Bitte neu laden.",
@@ -72,8 +82,35 @@ export function Connections({ overview = false }) {
       clearInterval(id);
     };
   }, []);
-  const cards = data?.cards || {};
-  const removing = !!cards[venue];
+  const visible = Object.keys(platforms).filter((id) => data?.cards?.[id]);
+  const cards = Object.fromEntries(visible.map((id) => [id, data.cards[id]]));
+  const [agentMode, editAgent] = useState(false);
+  const [children, setChildren] = useState<any[]>([]);
+  const removing = !!cards[venue] && !agentMode;
+  const hyper = venue === "hl" || venue === "hlsub";
+  async function wallet() {
+    const provider = (window as any).ethereum;
+    if (!provider?.isMetaMask) {
+      note(
+        "MetaMask nicht gefunden. Bitte die öffentliche Adresse manuell einfügen.",
+      );
+      return;
+    }
+    wait(true);
+    try {
+      const [address] = await provider.request({
+        method: "eth_requestAccounts",
+      });
+      if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw Error();
+      const field = document.querySelector<HTMLInputElement>("#hl-main");
+      if (field) field.value = address;
+      note("Adresse übernommen. Vor dem Verbinden mit MetaMask abgleichen.");
+    } catch {
+      note("Keine Adresse übernommen. Du kannst sie manuell einfügen.");
+    } finally {
+      wait(false);
+    }
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<any>(null);
   const [problem, report] = useState("");
@@ -89,7 +126,15 @@ export function Connections({ overview = false }) {
     report("");
     try {
       const result = await api(body);
-      if (body.action === "test") {
+      if (body.action === "children") {
+        setChildren(result.children);
+        if (!result.children.length)
+          note(
+            "Keine Unterkonten gefunden. Du kannst das Hauptkonto für Paper nutzen.",
+          );
+      } else if (body.action === "agentTest") {
+        note("Agent gehört zum Hauptkonto · noch nicht gespeichert.");
+      } else if (body.action === "test") {
         note(
           "Abruf erfolgreich · " +
             money(result.usdc) +
@@ -103,13 +148,16 @@ export function Connections({ overview = false }) {
         set(result);
         fail(false);
         pick("");
+        editAgent(false);
         dialog.current.close();
         note(
-          body.action === "remove"
-            ? "Verbindung aus Quant entfernt."
-            : body.action === "plan"
-              ? "Paper-Plan gespeichert."
-              : "Konto verbunden.",
+          body.action === "agent"
+            ? "Agent-Zuordnung aktualisiert."
+            : body.action === "remove"
+              ? "Verbindung aus Quant entfernt."
+              : body.action === "plan"
+                ? "Paper-Plan gespeichert."
+                : "Konto verbunden.",
         );
       }
     } catch (err) {
@@ -134,7 +182,7 @@ export function Connections({ overview = false }) {
       venue,
       action,
     };
-    if (action === "test") send(body);
+    if (action === "test" || action === "agentTest") send(body);
     else confirm(body);
   }
   if (!data)
@@ -145,7 +193,7 @@ export function Connections({ overview = false }) {
           : "Konten werden geladen …"}
       </section>
     );
-  if (overview && !Object.keys(cards).length)
+  if (overview && !visible.length)
     return (
       <div className="p27-info">
         Simulation · keine privaten Konten verbunden
@@ -173,6 +221,13 @@ export function Connections({ overview = false }) {
         {Object.entries(platforms).map(([id, title]) => {
           const c = cards[id];
           if (overview && !c) return null;
+          if (
+            id === "hlsub" &&
+            !c &&
+            (!cards.hl || cards.hl.role === "subAccount")
+          )
+            return null;
+          const isHL = id === "hl" || id === "hlsub";
           const fresh = c?.stamp && !failed && Date.now() - c.stamp < 180000;
           return (
             <article
@@ -181,9 +236,22 @@ export function Connections({ overview = false }) {
             >
               <div className="p28-line">
                 <b>{title}</b>
-                <span>{id === "hl" ? "Spot" : "Unified"}</span>
+                <span>{isHL ? "Spot" : "Unified"}</span>
               </div>
               <div className="p29-name">{c?.name || "Nicht verbunden"}</div>
+              {c?.role === "missing" && (
+                <span>
+                  Adresse ohne aktives Hyperliquid-Konto · Paper möglich
+                </span>
+              )}
+              {c?.agentStatus && (
+                <span>
+                  Agent ·{" "}
+                  {fresh && c.agentStatus === "verified"
+                    ? "Zuordnung bestätigt"
+                    : "Freigabe prüfen"}
+                </span>
+              )}
               {c?.access && (
                 <span>
                   {c.access === "trade"
@@ -206,16 +274,33 @@ export function Connections({ overview = false }) {
                     ? new Date(c.stamp).toLocaleTimeString("de-DE")
                     : c
                       ? "Status prüfen"
-                      : id === "hl"
+                      : isHL
                         ? "Wallet-Adresse"
                         : "API · HMAC"}
                 </span>
+                {!overview && isHL && c && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      pick(id);
+                      editAgent(true);
+                      note("");
+                    }}
+                  >
+                    Agent
+                  </button>
+                )}
                 {!overview && (
                   <button
                     disabled={busy}
                     aria-expanded={venue === id}
                     onClick={() => {
+                      editAgent(false);
+                      setChildren([]);
                       pick(id === venue ? "" : id);
+                      if (id === "hlsub" && id !== venue && !c)
+                        send({ action: "children", venue: id });
                       note("");
                     }}
                   >
@@ -230,13 +315,39 @@ export function Connections({ overview = false }) {
       {venue && (
         <section>
           <h2>
-            {platforms[venue]} {removing ? "trennen" : "verbinden"}
+            {platforms[venue]}{" "}
+            {agentMode ? "· Agent prüfen" : removing ? "trennen" : "verbinden"}
           </h2>
           <p>
-            {removing ? (
+            {agentMode ? (
+              <>
+                Nur die öffentliche Agent-Adresse eintragen. Quant prüft die
+                Zuordnung zum Hauptkonto. Keine Signatur, keine Order. Die
+                Freigabe kann auch andere Unterkonten betreffen.{" "}
+                <a
+                  href="https://app.hyperliquid.xyz/API"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  API-Wallets bei Hyperliquid ↗
+                </a>
+              </>
+            ) : removing ? (
               "Zugang und zugehörigen Paper-Plan mit Verlauf entfernen? Die unabhängigen Studien laufen weiter."
+            ) : venue === "hlsub" ? (
+              <>
+                Wähle ein bestehendes Unterkonto. Hyperliquid schaltet
+                Unterkonten ab 100.000 USD Handelsvolumen frei.{" "}
+                <a
+                  href="https://app.hyperliquid.xyz/subAccounts"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Unterkonten bei Hyperliquid ↗
+                </a>
+              </>
             ) : venue === "hl" ? (
-              "Öffentliche Adresse des Haupt- oder Unterkontos. Ein Abruf bestätigt keinen Besitz. Niemals Private Key oder Seed eingeben."
+              "Öffentliche Hauptadresse aus MetaMask übernehmen oder einfügen. Ein Abruf bestätigt keinen Besitz. Niemals Private Key oder Seed eingeben."
             ) : (
               <>
                 Bei Bybit unter API einen systemgenerierten Schlüssel erstellen.
@@ -248,19 +359,31 @@ export function Connections({ overview = false }) {
               </>
             )}
           </p>
-          {removing && venue !== "hl" && (
+          {removing && !hyper && (
             <p>Den API-Schlüssel anschließend auch bei Bybit löschen.</p>
           )}
           <form
             method="post"
-            key={venue}
+            key={venue + String(agentMode)}
             className="p29-form"
             onSubmit={submit}
             autoComplete="off"
             onInput={() => note("")}
           >
             <fieldset disabled={busy}>
-              {!removing && (
+              {agentMode && (
+                <label>
+                  Öffentliche Agent-Adresse
+                  <input
+                    name="agent"
+                    placeholder="0x…"
+                    required
+                    pattern="0x[0-9a-fA-F]{40}"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {!removing && !agentMode && (
                 <>
                   <label>
                     Kontoname
@@ -271,10 +394,26 @@ export function Connections({ overview = false }) {
                       defaultValue={platforms[venue]}
                     />
                   </label>
-                  {venue === "hl" ? (
+                  {venue === "hlsub" ? (
+                    <label>
+                      Unterkonto
+                      <select name="address" required defaultValue="">
+                        <option value="" disabled>
+                          Unterkonto auswählen
+                        </option>
+                        {children.map((x) => (
+                          <option key={x.address} value={x.address}>
+                            {x.name} · {x.address.slice(0, 6)}…
+                            {x.address.slice(-6)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : venue === "hl" ? (
                     <label>
                       Öffentliche Wallet-Adresse
                       <input
+                        id="hl-main"
                         name="address"
                         placeholder="0x…"
                         required
@@ -311,37 +450,65 @@ export function Connections({ overview = false }) {
               )}
             </fieldset>
             <div className="p27-picker">
+              {venue === "hl" && !removing && !agentMode && (
+                <button type="button" disabled={busy} onClick={wallet}>
+                  MetaMask-Adresse übernehmen
+                </button>
+              )}
               {!removing && (
-                <button disabled={busy} value="test">
+                <button
+                  disabled={busy}
+                  value={agentMode ? "agentTest" : "test"}
+                >
                   Verbindung testen
                 </button>
               )}
               <button
                 disabled={busy}
                 className="p29-save"
-                value={removing ? "remove" : "connect"}
+                value={agentMode ? "agent" : removing ? "remove" : "connect"}
               >
-                {removing ? "Trennen" : "Verbinden"}
+                {agentMode
+                  ? "Agent zuordnen"
+                  : removing
+                    ? "Trennen"
+                    : "Verbinden"}
               </button>
+              {agentMode && cards[venue]?.agentStatus && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => confirm({ action: "agent", venue, agent: "" })}
+                >
+                  Zuordnung entfernen
+                </button>
+              )}
             </div>
-            <small>
-              Zugangsdaten werden erst beim Verbinden verschlüsselt auf dem
-              Server gespeichert.
-            </small>
+            {agentMode ? (
+              <small>
+                Keinen privaten Schlüssel eingeben. Entfernen in Quant widerruft
+                keine Rechte bei Hyperliquid.
+              </small>
+            ) : (
+              <small>
+                Zugangsdaten werden erst beim Verbinden verschlüsselt auf dem
+                Server gespeichert.
+              </small>
+            )}
           </form>
         </section>
       )}
       {notice && <section role="status">{notice}</section>}
-      {!overview && data.plans && Object.keys(cards).length > 0 && (
+      {!overview && data.plans && visible.length > 0 && (
         <>
           <h2>Paper-Pläne</h2>
           <small>
             Unabhängige USDC-Perpetual-Simulationen mit öffentlichen Kursen.
-            Beide Bybit-Regionen nutzen den globalen Referenzmarkt. Kein Zugriff
+            Bybit nutzt den globalen Referenzmarkt. Kein Zugriff
             auf dein Guthaben. Wallet-Signale stammen aus der laufenden
             P28-Studie.
           </small>
-          {Object.keys(cards).map((id) => (
+          {visible.map((id) => (
             <Plan
               key={id}
               title={platforms[id] + " · " + cards[id].name}
