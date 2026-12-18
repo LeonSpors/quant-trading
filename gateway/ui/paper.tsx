@@ -1,3 +1,4 @@
+import { Tracking } from "./tracking";
 import { Connections } from "./connections";
 import React, { useEffect, useState } from "react";
 import { Activity, ArrowUpRight, Radio, ShieldCheck } from "lucide-react";
@@ -546,6 +547,12 @@ export function Paper({ path }) {
         <Connections />
       </div>
     );
+  if ((!data || error) && path !== "quotes")
+    return (
+      <div className="p27">
+        <Tracking key={path} path={path} follow={follow} />
+      </div>
+    );
   if (!data || error)
     return (
       <section role="status">
@@ -571,322 +578,341 @@ export function Paper({ path }) {
   const live = (a) => data.venues.find((v) => v.venue === a.venue).fresh;
   return (
     <div className="p27">
-      <div className="p27-info">
-        <span className={current === 2 ? "up" : "warn"}>
-          <Radio size={15} /> {current}/2 Spot-Feeds aktuell
-        </span>
-        <span>Nur Paper · USDC · keine Echtgeldorders</span>
-        <span>{time(data.now)}</span>
-      </div>
-      {overview && <Connections overview />}
-      {(overview || path === "following") && (
-        <Accounts key={path} data={data} follow={follow} detail={!overview} />
-      )}
-      {path === "quotes" && (
-        <div className="p27-cards">
-          {data.venues.map((v) => (
-            <section key={v.venue}>
-              <div className="p27-title">
-                <h2>{v.venue}</h2>
-                <span className={v.fresh ? "up" : "warn"}>
-                  ● {v.fresh ? v.pair : "Feed prüfen"}
-                </span>
-              </div>
-              <>
-                <strong>
-                  {v.quote ? num((+v.quote[1] + +v.quote[3]) / 2) : "—"}{" "}
-                  <small>USDC</small>
-                </strong>
-                <Chart history={v.history} />
-                <div className="p27-info">
-                  <span>Geld {v.quote ? num(v.quote[1]) : "—"}</span>
-                  <span>Brief {v.quote ? num(v.quote[3]) : "—"}</span>
-                  <span>{v.history.length}/17 Min.</span>
-                </div>
-              </>
-            </section>
-          ))}
-        </div>
-      )}
-      {overview && (
-        <section>
-          <div className="p27-title">
-            <h2>Spot-Konten</h2>
-            <a href="#manage">
-              Strategie wählen <ArrowUpRight size={15} />
-            </a>
+      {path !== "quotes" && <Tracking key={path} path={path} follow={follow} />}
+      <details
+        className="p36-legacy"
+        key={"legacy" + path}
+        open={path === "quotes"}
+      >
+        <summary>
+          {path === "quotes"
+            ? "Spot-Feeds"
+            : "Bisherige Kontrollläufe · 120 / 200 USDC"}
+        </summary>
+        <div className="p27">
+          <div className="p27-info">
+            <span className={current === 2 ? "up" : "warn"}>
+              <Radio size={15} /> {current}/2 Spot-Feeds aktuell
+            </span>
+            <span>Nur Paper · USDC · keine Echtgeldorders</span>
+            <span>{time(data.now)}</span>
           </div>
-          <Rows
-            head={[
-              "Handelsplatz",
-              "Start",
-              "Kontowert",
-              "Netto",
-              "Strategie",
-              "Status",
-            ]}
-            rows={accounts.map((a) => [
-              a.venue,
-              a.capital,
-              num(a.equity),
-              <span className={+a.equity >= a.capital ? "up" : "warn"}>
-                {num(+a.equity - a.capital)}
-              </span>,
-              a.mode + " · v" + a.revision,
-              live(a) ? status(a) : "Veraltet",
-            ])}
-          />
-          <p>
-            Vier unabhängige Vergleiche. Kontowerte enthalten offene Positionen
-            zum Geldkurs. Kein Hebel, keine Serverkosten. Die Spot-Kurven unter
-            Märkte zeigen Marktpreise.
-          </p>
-        </section>
-      )}
-      {path === "manage" && (
-        <section>
-          <h2>Spot-Strategie zuweisen</h2>
-          <p>
-            Für parallele Long/Short-Varianten siehe{" "}
-            <a href="#following">Wallet Following</a>.
-          </p>
-          <div className="p27-picker">
-            {accounts.map((x) => (
-              <button
-                key={x.id}
-                aria-pressed={x.id === id}
-                onClick={() => {
-                  choose(x.id);
-                  note("");
-                }}
-              >
-                {x.venue} · {x.capital} USDC
-              </button>
-            ))}
-          </div>
-          <Edit key={a.id + a.revision} account={a} save={save} />
-          <p role="status">{msg}</p>
-        </section>
-      )}
-      {path === "versions" && (
-        <section>
-          <h2>Letzte Änderungen</h2>
-          <Rows
-            head={[
-              "Zeit",
-              "Konto",
-              "Revision",
-              "Modul",
-              "Budget",
-              "Stopp",
-              "Einstieg",
-            ]}
-            rows={data.revisions.map((x) => [
-              time(x.stamp),
-              x.id,
-              "v" + x.revision,
-              x.mode,
-              x.budget + " %",
-              x.limit + " %",
-              x.paused ? "Pausiert" : "Aktiv",
-            ])}
-          />
-        </section>
-      )}
-      {follow &&
-        ["positions", "orders", "limits", "allocation", "journal"].includes(
-          path,
-        ) && (
-          <section>
-            <div className="p27-title">
-              <h2>Perpetuals</h2>
-              <a href="#following">Alle Varianten ↗</a>
+
+          {(overview || path === "following") && (
+            <Accounts
+              key={path}
+              data={data}
+              follow={follow}
+              detail={!overview}
+            />
+          )}
+          {path === "quotes" && (
+            <div className="p27-cards">
+              {data.venues.map((v) => (
+                <section key={v.venue}>
+                  <div className="p27-title">
+                    <h2>{v.venue}</h2>
+                    <span className={v.fresh ? "up" : "warn"}>
+                      ● {v.fresh ? v.pair : "Feed prüfen"}
+                    </span>
+                  </div>
+                  <>
+                    <strong>
+                      {v.quote ? num((+v.quote[1] + +v.quote[3]) / 2) : "—"}{" "}
+                      <small>USDC</small>
+                    </strong>
+                    <Chart history={v.history} />
+                    <div className="p27-info">
+                      <span>Geld {v.quote ? num(v.quote[1]) : "—"}</span>
+                      <span>Brief {v.quote ? num(v.quote[3]) : "—"}</span>
+                      <span>{v.history.length}/17 Min.</span>
+                    </div>
+                  </>
+                </section>
+              ))}
             </div>
-            {path === "positions" ? (
+          )}
+          {overview && (
+            <section>
+              <div className="p27-title">
+                <h2>Spot-Konten</h2>
+                <a href="#manage">
+                  Strategie wählen <ArrowUpRight size={15} />
+                </a>
+              </div>
               <Rows
                 head={[
-                  "Konto",
-                  "Markt",
-                  "Menge",
-                  "Einstieg",
-                  "Funding",
+                  "Handelsplatz",
+                  "Start",
+                  "Kontowert",
+                  "Netto",
+                  "Strategie",
                   "Status",
                 ]}
-                rows={follow.books
-                  .filter((a) => a.position)
-                  .map((a) => [
-                    a.id,
-                    a.position.coin,
-                    a.position.qty,
-                    a.position.price,
-                    num(a.funding, 5),
-                    a.reason,
-                  ])}
-              />
-            ) : path === "orders" ? (
-              <Rows
-                head={["Konto", "Markt", "Richtung"]}
-                rows={follow.books
-                  .filter((a) => a.pending || a.position?.exit)
-                  .map((a) => [
-                    a.id,
-                    a.pending?.coin || a.position.coin,
-                    a.position?.exit
-                      ? "Ausstieg"
-                      : a.pending.direction > 0
-                        ? "Long"
-                        : "Short",
-                  ])}
-              />
-            ) : path === "journal" ? (
-              <Rows
-                head={["Zeit", "Konto", "Markt", "Aktion", "Kurs"]}
-                rows={follow.trades.map((t) => [
-                  time(t.stamp),
-                  t.id,
-                  t.coin,
-                  t.kind,
-                  t.price,
+                rows={accounts.map((a) => [
+                  a.venue,
+                  a.capital,
+                  num(a.equity),
+                  <span className={+a.equity >= a.capital ? "up" : "warn"}>
+                    {num(+a.equity - a.capital)}
+                  </span>,
+                  a.mode + " · v" + a.revision,
+                  live(a) ? status(a) : "Veraltet",
                 ])}
               />
-            ) : (
+              <p>
+                Vier unabhängige Vergleiche. Kontowerte enthalten offene
+                Positionen zum Geldkurs. Kein Hebel, keine Serverkosten. Die
+                Spot-Kurven unter Märkte zeigen Marktpreise.
+              </p>
+            </section>
+          )}
+          {path === "manage" && (
+            <section>
+              <h2>Spot-Strategie zuweisen</h2>
+              <p>
+                Für parallele Long/Short-Varianten siehe{" "}
+                <a href="#following">Wallet Following</a>.
+              </p>
+              <div className="p27-picker">
+                {accounts.map((x) => (
+                  <button
+                    key={x.id}
+                    aria-pressed={x.id === id}
+                    onClick={() => {
+                      choose(x.id);
+                      note("");
+                    }}
+                  >
+                    {x.venue} · {x.capital} USDC
+                  </button>
+                ))}
+              </div>
+              <Edit key={a.id + a.revision} account={a} save={save} />
+              <p role="status">{msg}</p>
+            </section>
+          )}
+          {path === "versions" && (
+            <section>
+              <h2>Letzte Änderungen</h2>
+              <Rows
+                head={[
+                  "Zeit",
+                  "Konto",
+                  "Revision",
+                  "Modul",
+                  "Budget",
+                  "Stopp",
+                  "Einstieg",
+                ]}
+                rows={data.revisions.map((x) => [
+                  time(x.stamp),
+                  x.id,
+                  "v" + x.revision,
+                  x.mode,
+                  x.budget + " %",
+                  x.limit + " %",
+                  x.paused ? "Pausiert" : "Aktiv",
+                ])}
+              />
+            </section>
+          )}
+          {follow &&
+            ["positions", "orders", "limits", "allocation", "journal"].includes(
+              path,
+            ) && (
+              <section>
+                <div className="p27-title">
+                  <h2>Perpetuals</h2>
+                  <a href="#following">Alle Varianten ↗</a>
+                </div>
+                {path === "positions" ? (
+                  <Rows
+                    head={[
+                      "Konto",
+                      "Markt",
+                      "Menge",
+                      "Einstieg",
+                      "Funding",
+                      "Status",
+                    ]}
+                    rows={follow.books
+                      .filter((a) => a.position)
+                      .map((a) => [
+                        a.id,
+                        a.position.coin,
+                        a.position.qty,
+                        a.position.price,
+                        num(a.funding, 5),
+                        a.reason,
+                      ])}
+                  />
+                ) : path === "orders" ? (
+                  <Rows
+                    head={["Konto", "Markt", "Richtung"]}
+                    rows={follow.books
+                      .filter((a) => a.pending || a.position?.exit)
+                      .map((a) => [
+                        a.id,
+                        a.pending?.coin || a.position.coin,
+                        a.position?.exit
+                          ? "Ausstieg"
+                          : a.pending.direction > 0
+                            ? "Long"
+                            : "Short",
+                      ])}
+                  />
+                ) : path === "journal" ? (
+                  <Rows
+                    head={["Zeit", "Konto", "Markt", "Aktion", "Kurs"]}
+                    rows={follow.trades.map((t) => [
+                      time(t.stamp),
+                      t.id,
+                      t.coin,
+                      t.kind,
+                      t.price,
+                    ])}
+                  />
+                ) : (
+                  <Rows
+                    head={[
+                      "Konto",
+                      "Wert",
+                      "Max. DD",
+                      "Gebühren",
+                      "Funding",
+                      "Lücken mit Position",
+                    ]}
+                    rows={follow.books
+                      .filter((a) => a.position || a.closed)
+                      .map((a) => [
+                        a.id,
+                        num(a.equity),
+                        num(a.maxDD * 100) + " %",
+                        num(a.fees, 4),
+                        num(a.funding, 5),
+                        a.exposed,
+                      ])}
+                  />
+                )}
+              </section>
+            )}
+          {path === "positions" && (
+            <section>
+              <h2>Offene Spot-Positionen</h2>
+              <Rows
+                head={["Konto", "Menge", "Einstieg", "Wert", "Status"]}
+                rows={accounts
+                  .filter((a) => +a.qty)
+                  .map((a) => [
+                    a.id,
+                    a.qty,
+                    num(a.entry),
+                    num(+a.equity - a.cash),
+                    live(a) ? status(a) : "Veraltet",
+                  ])}
+              />
+            </section>
+          )}
+          {path === "orders" && (
+            <section>
+              <h2>Offene Paper-Signale</h2>
+              <Rows
+                head={["Konto", "Zeit", "Richtung", "Status"]}
+                rows={accounts
+                  .filter((a) => a.pending)
+                  .map((a) => [
+                    a.id,
+                    time(a.signal),
+                    a.pending === "buy" ? "Kauf" : "Verkauf",
+                    live(a) ? status(a) : "Feed prüfen",
+                  ])}
+              />
+              <p>
+                Bewertung frühestens am nächsten beobachteten Orderbuch. Keine
+                Order wird an die Börse gesendet.
+              </p>
+            </section>
+          )}
+          {(overview || path === "journal") && (
+            <section>
+              <h2>Spot-Journal</h2>
+              <Rows
+                head={["Zeit", "Konto", "Richtung", "Kurs", "Menge", "Gebühr"]}
+                rows={data.trades
+                  .slice(0, overview ? 5 : 100)
+                  .map((e) => [
+                    time(e.stamp),
+                    e.id + " · v" + e.revision,
+                    e.side === "buy" ? "Kauf" : "Verkauf",
+                    num(e.price),
+                    e.size,
+                    num(e.fee, 4),
+                  ])}
+              />
+              <p>
+                Modellwerte auf Basis beobachteter Geld- und Briefkurse mit
+                verfügbarer Markttiefe. Tatsächliche Ausführbarkeit ist nicht
+                belegt.
+              </p>
+            </section>
+          )}
+          {path === "allocation" && (
+            <section>
+              <h2>
+                <Activity size={17} /> Kapital je Konto
+              </h2>
               <Rows
                 head={[
                   "Konto",
-                  "Wert",
-                  "Max. DD",
+                  "Frei",
+                  "Gebunden",
                   "Gebühren",
-                  "Funding",
-                  "Lücken mit Position",
+                  "Budget",
+                  "Kontowert",
                 ]}
-                rows={follow.books
-                  .filter((a) => a.position || a.closed)
-                  .map((a) => [
-                    a.id,
-                    num(a.equity),
-                    num(a.maxDD * 100) + " %",
-                    num(a.fees, 4),
-                    num(a.funding, 5),
-                    a.exposed,
-                  ])}
+                rows={accounts.map((a) => [
+                  a.id,
+                  num(a.cash),
+                  num(+a.equity - a.cash),
+                  num(a.fees, 4),
+                  a.budget + " %",
+                  num(a.equity),
+                ])}
               />
-            )}
-          </section>
-        )}
-      {path === "positions" && (
-        <section>
-          <h2>Offene Spot-Positionen</h2>
-          <Rows
-            head={["Konto", "Menge", "Einstieg", "Wert", "Status"]}
-            rows={accounts
-              .filter((a) => +a.qty)
-              .map((a) => [
-                a.id,
-                a.qty,
-                num(a.entry),
-                num(+a.equity - a.cash),
-                live(a) ? status(a) : "Veraltet",
-              ])}
-          />
-        </section>
-      )}
-      {path === "orders" && (
-        <section>
-          <h2>Offene Paper-Signale</h2>
-          <Rows
-            head={["Konto", "Zeit", "Richtung", "Status"]}
-            rows={accounts
-              .filter((a) => a.pending)
-              .map((a) => [
-                a.id,
-                time(a.signal),
-                a.pending === "buy" ? "Kauf" : "Verkauf",
-                live(a) ? status(a) : "Feed prüfen",
-              ])}
-          />
-          <p>
-            Bewertung frühestens am nächsten beobachteten Orderbuch. Keine Order
-            wird an die Börse gesendet.
-          </p>
-        </section>
-      )}
-      {(overview || path === "journal") && (
-        <section>
-          <h2>Spot-Journal</h2>
-          <Rows
-            head={["Zeit", "Konto", "Richtung", "Kurs", "Menge", "Gebühr"]}
-            rows={data.trades
-              .slice(0, overview ? 5 : 100)
-              .map((e) => [
-                time(e.stamp),
-                e.id + " · v" + e.revision,
-                e.side === "buy" ? "Kauf" : "Verkauf",
-                num(e.price),
-                e.size,
-                num(e.fee, 4),
-              ])}
-          />
-          <p>
-            Modellwerte auf Basis beobachteter Geld- und Briefkurse mit
-            verfügbarer Markttiefe. Tatsächliche Ausführbarkeit ist nicht
-            belegt.
-          </p>
-        </section>
-      )}
-      {path === "allocation" && (
-        <section>
-          <h2>
-            <Activity size={17} /> Kapital je Konto
-          </h2>
-          <Rows
-            head={[
-              "Konto",
-              "Frei",
-              "Gebunden",
-              "Gebühren",
-              "Budget",
-              "Kontowert",
-            ]}
-            rows={accounts.map((a) => [
-              a.id,
-              num(a.cash),
-              num(+a.equity - a.cash),
-              num(a.fees, 4),
-              a.budget + " %",
-              num(a.equity),
-            ])}
-          />
-        </section>
-      )}
-      {path === "limits" && (
-        <section>
-          <h2>
-            <ShieldCheck size={17} /> Risiko je Konto
-          </h2>
-          <Rows
-            head={[
-              "Konto",
-              "Höchstwert",
-              "Rückgang",
-              "Max. beobachtet",
-              "Stopp",
-              "Datenlücken",
-            ]}
-            rows={accounts.map((a) => [
-              a.id,
-              num(a.peak),
-              num(100 * a.dd) + " %",
-              num(100 * a.maxDD) + " %",
-              a.locked ? "Gesperrt" : a.limit + " %",
-              data.venues.find((v) => v.venue === a.venue).gaps,
-            ])}
-          />
-          <p>
-            Ein Stopp sperrt weitere Einstiege und löst ein Verkaufssignal aus.
-            Lücken und fehlende Tiefe können den Ausstieg verzögern.
-          </p>
-        </section>
-      )}
+            </section>
+          )}
+          {path === "limits" && (
+            <section>
+              <h2>
+                <ShieldCheck size={17} /> Risiko je Konto
+              </h2>
+              <Rows
+                head={[
+                  "Konto",
+                  "Höchstwert",
+                  "Rückgang",
+                  "Max. beobachtet",
+                  "Stopp",
+                  "Datenlücken",
+                ]}
+                rows={accounts.map((a) => [
+                  a.id,
+                  num(a.peak),
+                  num(100 * a.dd) + " %",
+                  num(100 * a.maxDD) + " %",
+                  a.locked ? "Gesperrt" : a.limit + " %",
+                  data.venues.find((v) => v.venue === a.venue).gaps,
+                ])}
+              />
+              <p>
+                Ein Stopp sperrt weitere Einstiege und löst ein Verkaufssignal
+                aus. Lücken und fehlende Tiefe können den Ausstieg verzögern.
+              </p>
+            </section>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

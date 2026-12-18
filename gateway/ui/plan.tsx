@@ -109,7 +109,7 @@ export function Plan({ plan: p, title, busy, save }) {
               min={10}
               max={100000}
               name="capital"
-              defaultValue={p?.capital ?? 200}
+              defaultValue={p?.capital ?? 180}
             />
           </label>
           <label>

@@ -1,0 +1,715 @@
+import React, { useEffect, useState, useRef } from "react";
+import { Connections } from "./connections";
+import { Activity, ShieldCheck } from "lucide-react";
+
+const fmt = (x: any, d = 2) =>
+  x == null || x === ""
+    ? "–"
+    : Number(x).toLocaleString("de-DE", {
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+      });
+const pct = (x) => (x == null ? "–" : fmt(x * 100) + " %");
+const when = (t) =>
+  t
+    ? new Date(t).toLocaleString("de-DE", {
+        dateStyle: "short",
+        timeStyle: "medium",
+      })
+    : "–";
+const labels = {
+  size: "Max. Position %",
+  risk: "Risiko je Trade %",
+  day: "Tagesverlust %",
+  week: "Wochenverlust %",
+  dd: "Drawdown %",
+  count: "Positionen",
+};
+const max = { size: 50, risk: 5, day: 10, week: 15, dd: 19, count: 3 };
+const names = {
+  usdt: "Bybit · USDT",
+  global: "Bybit Global",
+  hl: "Hyperliquid",
+  hlsub: "HL Unterkonto",
+};
+const tabs = [
+  "Portfolio",
+  "Strategien",
+  "Wallets",
+  "Risiko",
+  "Journal",
+  "System",
+];
+const target = {
+  manage: 3,
+  allocation: 3,
+  limits: 3,
+  following: 2,
+  orders: 4,
+  journal: 4,
+  versions: 1,
+};
+const opened = (a) => !!a.position || !!Number(a.qty);
+const net = (a) => +a.equity - a.capital;
+const title = (m) => (m === "Wallet" ? "Wallet Following" : m);
+
+function Table({ head, rows }) {
+  return (
+    <div className="p36-table" tabIndex={0}>
+      <table>
+        <thead>
+          <tr>
+            {head.map((x) => (
+              <th key={x}>{x}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((v, j) => (
+                <td key={j}>{v}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && <p>Noch keine Beobachtungen in diesem Lauf.</p>}
+    </div>
+  );
+}
+function Line({ points }) {
+  const y = points.map((pt) => pt[1]);
+  if (y.length < 2)
+    return <div className="p36-wait">Warte auf zweite Kursminute</div>;
+  const lo = Math.min(...y),
+    hi = Math.max(...y);
+  const line = points
+    .map((pt, i) =>
+      [
+        ((pt[0] - points[0][0]) * 500) /
+          Math.max(1, points.at(-1)[0] - points[0][0]),
+        hi === lo ? 27 : 50 - ((pt[1] - lo) * 45) / (hi - lo),
+      ].join(","),
+    )
+    .join(" ");
+  return (
+    <svg
+      className="p36-line"
+      viewBox="0 0 500 55"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="Kontowert seit Start, bis zu 24 Stunden"
+    >
+      <polygon
+        points={"0,55 " + line + " 500,55"}
+        fill="currentColor"
+        opacity=".06"
+      />
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        vectorEffect="non-scaling-stroke"
+        points={line}
+      />
+    </svg>
+  );
+}
+function Controls({ p, d, ask }) {
+  const active = p.legs.some(opened);
+  return (
+    <section>
+      <div className="p27-title">
+        <h2>
+          <ShieldCheck size={18} /> Budget und Grenzen
+        </h2>
+        <button
+          className="p36-stop"
+          onClick={() => ask({ id: p.id, revision: p.revision, halt: !p.halt })}
+        >
+          {p.halt ? "Sperre prüfen und lösen" : "Not-Aus für diesen Lauf"}
+        </button>
+      </div>
+      <form
+        key={p.id + p.revision}
+        className="p29-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          ask({
+            id: p.id,
+            revision: p.revision,
+            alloc: f.getAll("weight").map(Number),
+            modes: f.getAll("mode"),
+            controls: Object.fromEntries(
+              Object.keys(labels).map((k) => [k, Number(f.get(k))]),
+            ),
+          });
+        }}
+      >
+        <fieldset disabled={active}>
+          {p.legs.map((a, i) => (
+            <div key={i}>
+              <label>
+                Strategie {i + 1}
+                <select name="mode" defaultValue={a.label}>
+                  {d.modes.map((m) => (
+                    <option value={m} key={m}>
+                      {title(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Anteil %
+                <input
+                  type="number"
+                  required
+                  name="weight"
+                  min="0"
+                  max="100"
+                  step="5"
+                  defaultValue={p.alloc[i]}
+                />
+              </label>
+            </div>
+          ))}
+        </fieldset>
+        <fieldset disabled={active}>
+          {Object.entries(labels).map(([k, label]) => (
+            <label key={k}>
+              {label}
+              <input
+                required
+                type="number"
+                name={k}
+                min={1}
+                max={max[k]}
+                defaultValue={p.controls[k]}
+              />
+            </label>
+          ))}
+        </fieldset>
+        <p>
+          {active
+            ? "Änderungen erst nach Schließen aller Positionen möglich."
+            : "Drei verschiedene Strategien, zusammen 100 %. Ein Wechsel der Verteilung oder Strategie startet die Portfolio-Kurve neu."}{" "}
+          Der Einsatz ist durch das Teilbudget und einen Risikopuffer von 6 %
+          begrenzt. Kein Kredit. Verluste können den 5-%-Stopp bei Kurslücken
+          überschreiten.
+        </p>
+        <div className="p27-picker">
+          <button disabled={active} className="p29-save">
+            Änderung prüfen
+          </button>
+        </div>
+      </form>
+      <small>
+        Not-Aus blockiert Einstiege und fordert Ausstiege zum nächsten
+        ausführbaren Kurs an. Die unabhängigen Altstudien laufen weiter.
+      </small>
+    </section>
+  );
+}
+function Studies({ d, p, report }) {
+  return (
+    <>
+      <section>
+        <h2>
+          Einzelvergleich · {p.capital} {p.currency} je Strategie
+        </h2>
+        <Table
+          head={[
+            "Strategie",
+            "Brutto¹",
+            "Netto",
+            "Max. DD",
+            "Abschlüsse",
+            "Treffer",
+            "Top-Gewinn²",
+            "Verpasst",
+            "Spread",
+            "Signal → Einstieg",
+            "Status",
+          ]}
+          rows={p.bench.map((a) => [
+            title(a.label),
+            fmt(net(a) + Number(a.fees) + Number(a.funding)),
+            fmt(net(a)),
+            pct(a.maxDD),
+            a.closed,
+            pct(a.closed ? a.wins / a.closed : null),
+            pct(a.profits ? a.best / a.profits : null),
+            a.missed,
+            fmt(a.spread, 4),
+            a.delay ? fmt(a.delay / 1000, 1) + " s" : "–",
+            a.reason,
+          ])}
+        />
+        <p>
+          Unabhängige Kontrollläufe mit 20 % Einsatz und 12 % DD-Sperre. ¹ Vor
+          Gebühren und Funding, mit beobachtetem Spread. ² Größter Gewinnanteil
+          an positiven Abschlüssen. Kein Hochrechnen unter 30 Tagen.
+        </p>
+      </section>
+      <section>
+        <h2>Forschungsziel · 6,18 % monatlich bei DD unter 20 %</h2>
+        <p>
+          {report
+            ? report.walk +
+              " historische Walk-forward-Fenster · " +
+              report.paperDays +
+              " Tage separater Replay · " +
+              (report.stale || report.failed
+                ? "Bericht prüfen"
+                : "Bericht " + when(report.checked))
+            : "Archiv wird geprüft"}{" "}
+          · Keine Handelsfreigabe
+        </p>
+        <Table
+          head={[
+            "P22 · Archiv",
+            "Geom. pro Monat",
+            "Max. DD",
+            "Trades",
+            "Lücken",
+          ]}
+          rows={(d.studies?.find((r) => r.name === "p22")?.rules || []).map(
+            (r) => [r.rule, pct(r.monthly), pct(r.dd), r.trades, r.gaps],
+          )}
+        />
+        <p>
+          Historische Kostenmodelle und Kapitalbeträge bleiben getrennt. Für die
+          neuen Budgets fehlen bislang eigene Walk-forward-Nachweise. Die neuen
+          Simulationen enthalten keine Serverkosten.
+        </p>
+        <a href="#studies">Studien öffnen ↗</a>
+      </section>
+    </>
+  );
+}
+function Wallets({ d, follow }) {
+  return (
+    <section>
+      <h2>Wallet Following · {follow?.pool ?? "–"} Wallets</h2>
+      <p>
+        {follow?.eligible ?? "–"} im Kernpool · {follow?.scans ?? "–"} Scans ·{" "}
+        {follow?.signals ?? "–"} Signale · {follow?.confirmed ?? "–"} bestätigt
+        · {follow?.missing ?? "–"} fehlende Minuten
+      </p>
+      <Table
+        head={[
+          "Alias",
+          "Tage",
+          "Perp-PnL USD",
+          "Ohne besten Tag",
+          "Gewinntage",
+          "Top-Tag",
+          "Hebel jetzt",
+          "Long 7T",
+          "Short 7T",
+          "Korrelation",
+        ]}
+        rows={(d.wallets?.rows || []).map((w) => [
+          w.alias + (w.eligible ? " •" : ""),
+          w.days,
+          fmt(w.days ? w.pnl : null),
+          fmt(w.score),
+          w.winDays,
+          pct(w.concentration),
+          fmt(w.leverage),
+          fmt(w.Long),
+          fmt(w.Short),
+          w.correlation
+            ? fmt(w.correlation[0]) + " · " + w.correlation[1]
+            : "–",
+        ])}
+      />
+      <p>
+        Bis {when(d.wallets?.cut)} · Abgeschlossene UTC-Tage aus dem letzten
+        Monat. Rang ab 14 Tagesdifferenzen nach absolutem Ergebnis ohne besten
+        Gewinntag. Höchste paarweise Korrelation der Tagesergebnisse. Long und
+        Short zeigen Schließungen der beobachteten Märkte abzüglich
+        Schließgebühren. Kein automatischer Wechsel des Kernpools (•).
+      </p>
+      <Table
+        head={["Signalzeit", "Wallet", "Markt", "Richtung", "Bestätigung"]}
+        rows={(follow?.recent || []).map((x) => [
+          when(x.stamp),
+          x.alias,
+          x.coin,
+          x.direction > 0 ? "Long" : "Short",
+          x.confirmed ? "Ja" : "Nein",
+        ])}
+      />
+    </section>
+  );
+}
+export function Tracking({ path, follow }) {
+  const [d, set] = useState<any>(),
+    [failed, fail] = useState(false),
+    [cap, size] = useState(180),
+    [region, pick] = useState("global"),
+    [tab, show] = useState(target[path] ?? 0),
+    [real, toggle] = useState(false);
+  const [report, archive] = useState<any>(),
+    [cmd, ask] = useState<any>(),
+    [msg, note] = useState(""),
+    [busy, wait] = useState(false);
+  const modal = useRef<HTMLDialogElement>(null),
+    seq = useRef(0);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      const n = ++seq.current;
+      try {
+        const r = await fetch("/api/tracking", {
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+        });
+        const value = await r.json();
+        if (!value.paper) throw Error();
+        if (alive && n === seq.current) {
+          set(value);
+          fail(false);
+        }
+      } catch {
+        if (alive && n === seq.current) fail(true);
+      }
+    }
+    load();
+    const timer = setInterval(load, 10000);
+    fetch("/p24/results")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(archive)
+      .catch(() => {});
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (cmd) {
+      note("");
+      modal.current?.showModal();
+    }
+  }, [cmd]);
+  if (!d)
+    return (
+      <section role="status">
+        {failed
+          ? "Tracking nicht verfügbar · Anmeldung prüfen"
+          : "Paper-Portfolios laden …"}
+      </section>
+    );
+  const items = d.items.filter((p) => p.capital === cap),
+    p = items.find((a) => a.region === region) || items[0];
+  const stale = failed || !d.stamp || Date.now() - d.stamp > 30000;
+  const selected = p.legs.filter(opened);
+  const fees = p.legs.reduce((s, a) => s + Number(a.fees), 0),
+    funding = p.legs.reduce((s, a) => s + Number(a.funding), 0);
+  return (
+    <>
+      <div className="p28-tools">
+        <div className="p28-switch">
+          {["Paper", "Echtkonten"].map((x, i) => (
+            <button
+              key={x}
+              aria-pressed={real === !!i}
+              onClick={() => toggle(!!i)}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+        {!real && (
+          <div className="p28-switch">
+            {[180, 500].map((n) => (
+              <button key={n} aria-pressed={cap === n} onClick={() => size(n)}>
+                {n} USDC
+              </button>
+            ))}
+          </div>
+        )}
+        <small>Keine Echtgeldorders</small>
+      </div>
+      {real ? (
+        <Connections overview />
+      ) : (
+        <>
+          <div className="p27-cards">
+            {items.map((a) => (
+              <article
+                key={a.id}
+                onClick={() => pick(a.region)}
+                className={"p28-card p36-card " + (p === a ? "chosen" : "")}
+              >
+                <div className="p28-line">
+                  <b>{names[a.region]}</b>
+                  <span>
+                    {d.halt || a.halt
+                      ? "Gesperrt"
+                      : stale || a.stale
+                        ? "Daten prüfen"
+                        : "● Paper"}
+                  </span>
+                </div>
+                <div className="p28-number">
+                  {fmt(a.equity)} <small>{a.currency}</small>
+                </div>
+                <div className="p28-line">
+                  {net(a) > 0 ? "+" : ""}
+                  {fmt(net(a), 4)} {a.currency} · {pct(net(a) / cap)}
+                  <button aria-pressed={a === p} onClick={() => pick(a.region)}>
+                    {a === p ? "Ausgewählt" : "Details"}
+                  </button>
+                </div>
+                <Line points={a.series} />
+                <div className="p28-stats">
+                  <div>
+                    Heute<b>{fmt(a.dayNet, 3)}</b>
+                  </div>
+                  <div>
+                    Woche<b>{fmt(a.weekNet, 3)}</b>
+                  </div>
+                  <div>
+                    Max. DD<b>{pct(a.maxDD)}</b>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="p27-info">
+            <span className={stale || d.issues?.length ? "warn" : "up"}>
+              <Activity size={15} />
+              {stale
+                ? "Tracking veraltet"
+                : d.issues?.join(" · ") || "Feeds aktuell"}{" "}
+              · {when(d.stamp)}
+            </span>
+            <button
+              className="p36-stop"
+              onClick={() =>
+                ask({ id: "all", revision: d.revision, halt: !d.halt })
+              }
+            >
+              {d.halt ? "Globalen Stopp lösen" : "Not-Aus · alle neuen Läufe"}
+            </button>
+          </div>
+          <div className="p28-switch">
+            {tabs.map((x, i) => (
+              <button key={x} onClick={() => show(i)} aria-pressed={i === tab}>
+                {x}
+              </button>
+            ))}
+          </div>
+          {tab === 0 && (
+            <section>
+              <div className="p27-title">
+                <h2>{names[p.region]} · Verteilung</h2>
+                <small>
+                  Seit {when(p.started)} · {selected.length}/{p.controls.count}{" "}
+                  Positionen
+                </small>
+              </div>
+              <Table
+                head={[
+                  "Strategie",
+                  "Budget",
+                  "Kontowert",
+                  "Netto",
+                  "Max. DD",
+                  "Status",
+                ]}
+                rows={p.legs.map((a, i) => [
+                  title(a.label),
+                  p.alloc[i] + " % · " + a.capital,
+                  fmt(a.equity),
+                  fmt(net(a), 4),
+                  pct(a.maxDD),
+                  !a.capital ? "Inaktiv" : a.locked ? "Gesperrt" : a.reason,
+                ])}
+              />
+              <div className="p27-info">
+                <span>
+                  Gebühren {fmt(fees, 4)} · Funding {fmt(funding, 4)}{" "}
+                  {p.currency}
+                </span>
+                <span>
+                  Gebunden {fmt(p.used)} · Frei{" "}
+                  {fmt(Math.max(0, p.equity - p.used))} {p.currency}
+                </span>
+                <span>
+                  DD {pct(p.dd)} / {p.controls.dd} % · Monat {pct(p.monthly)}
+                </span>
+              </div>
+              <p>
+                Vergleich pro Handelsplatz mit gleichem Startkapital. Geld- und
+                Briefkurse, verfügbare Tiefe und Mindestgrößen bestimmen die
+                Ausführung. Funding nutzt beobachtete Mittelpunkte. Keine
+                Serverkosten.
+              </p>
+              <Table
+                head={[
+                  "Position",
+                  "Richtung",
+                  "Menge",
+                  "Einstieg",
+                  "Letzte Bewertung",
+                ]}
+                rows={selected.map((a) => [
+                  a.position?.coin || "BTC Spot",
+                  +a.position?.qty < 0 ? "Short" : "Long",
+                  a.position?.qty || a.qty,
+                  fmt(a.position?.price || a.entry, 4),
+                  when(a.stamp),
+                ])}
+              />
+            </section>
+          )}
+          {tab === 1 && <Studies d={d} p={p} report={report} />}
+          {tab === 2 && <Wallets d={d} follow={follow} />}
+          {tab === 3 && <Controls p={p} d={d} ask={ask} />}
+          {tab === 4 && (
+            <section>
+              <h2>Paper-Ausführungen · {names[p.region]}</h2>
+              <Table
+                head={[
+                  "Zeit",
+                  "Strategie",
+                  "Markt",
+                  "Aktion",
+                  "Kurs",
+                  "Gebühr",
+                  "Netto",
+                ]}
+                rows={p.events.map((e) => [
+                  when(e.stamp),
+                  title(e.mode),
+                  e.coin,
+                  e.action,
+                  fmt(e.price, 5),
+                  fmt(e.fee, 4),
+                  fmt(e.net, 4),
+                ])}
+              />
+            </section>
+          )}
+          {tab === 5 && (
+            <section>
+              <h2>System · {d.freeGB ?? "–"} GB frei</h2>
+              <p>
+                {d.gaps} Kurslücken · Hyperliquid-Testnet{" "}
+                {d.testnet ? "Lesetest erfolgreich" : "ungeprüft oder gestört"}{" "}
+                · Discord {d.discord ? "konfiguriert" : "nicht eingerichtet"} ·{" "}
+                {when(d.checked)}
+              </p>
+              <Table
+                head={["Studie", "Status", "Varianten", "Zieltreffer¹"]}
+                rows={(d.studies || []).map((s) => [
+                  s.name,
+                  s.issue ? "Prüfen · " + s.status : s.status,
+                  s.n ?? "–",
+                  s.hits ?? "–",
+                ])}
+              />
+              <p>
+                ¹ Nur vorläufiger Vergleich der berichteten Rendite und
+                Rückgänge. Zeiträume, Kosten und Auflösung können abweichen.
+                Versiegelte Ergebnisse bleiben gesperrt.
+              </p>
+              <Table
+                head={["Zeit", "Meldungen"]}
+                rows={d.alerts.map((x) => [when(x.time), x.text])}
+              />
+            </section>
+          )}
+        </>
+      )}
+      <dialog
+        ref={modal}
+        className="p30-dialog"
+        onClose={() => {
+          ask(null);
+          modal.current?.querySelector("form")?.reset();
+        }}
+      >
+        <form
+          className="p29-form"
+          method="post"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            wait(true);
+            try {
+              const r = await fetch("/api/tracking", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  ...cmd,
+                  password: new FormData(e.currentTarget).get("password"),
+                }),
+              });
+              if (!r.ok) {
+                note(
+                  r.status === 403
+                    ? "Passwort prüfen."
+                    : r.status === 429
+                      ? "Bitte später erneut versuchen."
+                      : "Verteilung, Revision und offene Positionen prüfen.",
+                );
+                return;
+              }
+              const value = await r.json();
+              seq.current++;
+              set(value);
+              modal.current.close();
+            } catch {
+              note("Aktuellen Stand neu laden.");
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          <h2>
+            {cmd?.id} ·{" "}
+            {cmd?.controls
+              ? "Grenzen speichern"
+              : cmd?.halt
+                ? "Not-Aus"
+                : "Stopp lösen"}
+          </h2>
+          {cmd?.controls && (
+            <p>
+              Neue Gewichtung oder Strategien ersetzen die aktuelle
+              Portfolio-Kurve. Kontrollen bleiben erhalten.
+            </p>
+          )}
+          <label>
+            Quant-Passwort
+            <input
+              type="password"
+              name="password"
+              required
+              autoComplete="off"
+            />
+          </label>
+          <p>{msg}</p>
+          <div className="p27-picker">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => modal.current.close()}
+            >
+              Abbrechen
+            </button>
+            <button className="p29-save" disabled={busy}>
+              Bestätigen
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}

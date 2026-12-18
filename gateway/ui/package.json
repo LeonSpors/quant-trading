@@ -8,6 +8,8 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
     "@radix-ui/react-slot": "^1.5.3",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-table": "^8.21.3",
