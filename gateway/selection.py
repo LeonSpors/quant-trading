@@ -62,6 +62,48 @@ def start(state, now, ledger):
             state["analysis"]["selected"].append(new(a, SELECTED, now, ledger))
 
 
+def start_comparison(data, now, ledger):
+    if "p54" in data:
+        return
+    accounts = []
+    for template in data["selected"]:
+        for arm in ("control", "cost", "hold"):
+            account = new(template, "P54 " + arm, now, ledger)
+            account.update(
+                arm=arm,
+                deferredCount=0,
+                totals=dict(gross=0, net=0, fees=0, funding=0, spread=0),
+            )
+            accounts.append(account)
+    data["p54"] = dict(start=now, accounts=accounts)
+
+
+def defer_reduction(a, kind, now):
+    pos = a["position"]
+    if a.get("arm") != "hold" or kind != "Weniger" or not pos or "exit" in pos:
+        return False
+    deadline = pos["start"] + 60000
+    if now >= deadline:
+        return False
+    if "reduceAt" not in pos:
+        pos["reduceAt"] = deadline
+        a["deferredCount"] += 1
+    return True
+
+
+def comparison(a):
+    return dict(
+        arm=a["arm"],
+        closed=a["closed"],
+        active=bool(a["position"]),
+        equityNet=float(a["equity"]) - a["capital"],
+        dd=float(a["maxDD"]),
+        filtered=a["rejects"].get("Kosten", 0),
+        deferred=a["deferredCount"],
+        **a["totals"],
+    )
+
+
 def new(a, label, now, ledger):
     b = ledger(a["portfolio"].split("-")[0], a["capital"], "Wallet")
     b.update(
@@ -129,6 +171,10 @@ def closed(a, pos, stamp, frame):
         delay=a["delay"],
         waiting=a.get("waiting"),
     )
+    if a.get("arm"):
+        for key in a["totals"]:
+            a["totals"][key] += result[key]
+        result["signal"] = a["source"]["stamp"]
     a["rounds"] = (a.get("rounds", []) + [result])[-200:]
     return result
 
@@ -226,6 +272,11 @@ def summary(state, groups, now):
                 )
             )
         ports[p] = dict(
+            comparison=[
+                comparison(b)
+                for b in data.get("p54", {}).get("accounts", [])
+                if b["portfolio"] == p
+            ],
             rows=rows,
             costs=costs,
             selected=[x["alias"] for x in rows if x["eligible"]],
@@ -234,6 +285,7 @@ def summary(state, groups, now):
             active=bool(a["position"]),
         )
     return dict(
+        comparisonStart=data.get("p54", {}).get("start"),
         start=data["start"],
         before=data["baseline"],
         after=timing(data["samples"]),
