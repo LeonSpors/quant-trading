@@ -244,9 +244,12 @@ def observe(venue, link, ip):
             detail["positions"] = positions
             try:
                 rates = {}
+                extra["taker"] = rates
                 for kind, category, symbol in (
                     ("perp", "linear", "BTCPERP"),
                     ("spot", "spot", "BTCUSDC"),
+                    ("ETH", "linear", "ETHPERP"),
+                    ("SOL", "linear", "SOLPERP"),
                 ):
                     rate = get(
                         "/v5/account/fee-rate",

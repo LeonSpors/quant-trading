@@ -17,9 +17,11 @@ from p28 import feeds
 from p28.books import RULES, TECH, offer, step, mark
 
 if __package__:
+    from . import following as flow
     from . import readiness as rd
     from .plans import configure, clock, signals
 else:
+    import following as flow
     import readiness as rd
     from plans import configure, clock, signals
 
@@ -347,9 +349,22 @@ def execute(p, frames, specs, rates, now, halt):
         apply_quote(a, frames, specs, rates, halt or p["halt"], None)
     for a in p.get("lab", []):
         rd.choose(a, frames, specs)
+        if a.get("pilot"):
+            if a["label"] == flow.MODES[2]:
+                flow.select(a, frames, specs)
+            coin = key_for(a).split("/")[1]
+            if not a["position"]:
+                a["rate"] = a["rates"][coin]
+                a["feeSource"] = a["sources"][coin]
         if halt or p["halt"] or a["locked"]:
             stop(a, now)
-        apply_quote(a, frames, specs, rates, halt or p["halt"] or a["locked"])
+        apply_quote(
+            a,
+            frames,
+            specs,
+            rates,
+            halt or p["halt"] or a["locked"] or not a.get("ready", True),
+        )
     p["stale"] = stale
     if not stale and (not p["series"] or now - p["series"][-1][0] >= 60000):
         p["series"].append([now, p["equity"]])
@@ -408,6 +423,8 @@ def fetch_frames(state, specs, pool, now, shared):
         for a in p["legs"] + p["bench"] + p.get("lab", []):
             k = key_for(a)
             keys.add(k)
+            if a.get("pilot"):
+                keys.update(a["pair"] + "/" + c for c in flow.MARKETS)
             if a["label"] == "Marktwahl":
                 keys.update(a["pair"] + "/" + c for c in ("BTC", "ETH"))
             if (
@@ -636,6 +653,18 @@ class Engine:
                 items=[],
                 discord=bool(os.getenv("PAPER_DISCORD_PATH")),
             )
+            if "flow" in out:
+                data = out["flow"]
+                out["flow"] = {k: v for k, v in data.items() if k != "sources"}
+                out["flow"]["wallets"] = [
+                    dict(
+                        alias=k,
+                        stamp=v["stamp"],
+                        leverage=v["leverage"],
+                        positions=len(v["amounts"]),
+                    )
+                    for k, v in data["sources"].items()
+                ]
             for p in self.s["items"]:
                 row = {
                     k: v
@@ -709,6 +738,10 @@ class Engine:
         }
         for p in s["items"]:
             rd.setup(p, ledger, now)
+            if all(p["venue"] + "/" + coin in specs for coin in flow.MARKETS) and p[
+                "region"
+            ] in ("hl", "global"):
+                flow.setup(p, ledger, now)
             card = linked.get(p["region"], {})
             p["feesObserved"] = (
                 card.get("taker")
@@ -730,6 +763,22 @@ class Engine:
                     )
                     a["feeSource"] = "Konto" if observed is not None else "Modell"
                 candidates = recent
+                if a.get("pilot"):
+                    if p["feesObserved"]:
+                        a["observedRates"] = p["feesObserved"]
+                    fees = a.get("observedRates", {})
+                    a["rates"] = {}
+                    a["sources"] = {}
+                    for coin in flow.MARKETS:
+                        field = "perp" if coin == "BTC" or p["region"] == "hl" else coin
+                        a["rates"][coin] = fees.get(
+                            field, specs[a["pair"] + "/" + coin]["bps"]
+                        )
+                        a["sources"][coin] = "Konto" if field in fees else "Modell"
+                    if a["mode"] not in TECH:
+                        candidates = flow.follow(
+                            a, self.research.get("flow", {}), now, stop
+                        )
                 if a["label"] == "Dynamischer Pool":
                     candidates = (
                         None
@@ -811,6 +860,9 @@ class Engine:
             s["issues"].append("Wallet-Signale fehlen")
         if any(p["stale"] for p in s["items"]):
             s["issues"].append("Kurs veraltet")
+        watch = self.research.get("flow", {})
+        if watch and any(now - v["stamp"] > 300000 for v in watch["sources"].values()):
+            s["issues"].append("Wallet-Quelle veraltet")
         if s.get("accountIssues"):
             s["issues"].append("Kontoverbindung prüfen")
         if any(

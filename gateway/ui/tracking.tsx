@@ -217,7 +217,7 @@ function Studies({ d, p, report }) {
     <>
       <section>
         <h2>
-          P39 · Forward-Vergleich · {p.capital} {p.currency}
+          Forward-Vergleich · {p.capital} {p.currency}
         </h2>
         <Table
           head={[
@@ -256,7 +256,11 @@ function Studies({ d, p, report }) {
           Mindestwert zum aktuellen Briefkurs mit Mengenraster. Marktwahl weicht
           bei zu kleinem BTC-Budget auf ETH aus. Netto enthält offene
           Positionen, Gebühren und Funding. Keine Serverkosten. Der
-          Gebührenvergleich nutzt BTC als Referenz.
+          Gebührenvergleich der ersten sechs Varianten nutzt BTC als Referenz.
+          Die neuen Varianten ab {when(p.lab?.[6]?.started)} prüfen BTC, ETH und
+          SOL mit den zuletzt verfügbaren Kontosätzen oder Modellwerten.
+          Marktkosten vergleicht Spread und beide Taker-Gebühren bei
+          ausreichender Tiefe.
         </p>
         <p>
           Konto · Taker in Basispunkten · Perp {fmt(p.feesObserved?.perp)} ·
@@ -341,6 +345,57 @@ function Studies({ d, p, report }) {
 function Wallets({ d, follow }) {
   return (
     <section>
+      {d.flow && (
+        <>
+          <h2>Wallet Following · Positionsänderungen</h2>
+          <p>
+            {d.flow.wallets.length} / {d.flow.total} erfasst · {d.flow.verified}{" "}
+            bestätigt · {d.flow.unverified} ungeklärt · {d.flow.errors}{" "}
+            Abruffehler · {d.flow.gaps} Lücken
+          </p>
+          <p>
+            24 bestehende Wallets plus bis zu zwölf aktive Konten aus der
+            öffentlichen Rangliste. Die erste Beobachtung setzt den
+            Ausgangspunkt. Neue Positionen und Aufstockungen laufen getrennt.
+            Bei Reduktion oder veralteter Quelle wird der Paper-Ausstieg
+            vorgemerkt.
+          </p>
+          <Table
+            head={[
+              "Quelle",
+              "Markt",
+              "Änderung",
+              "Fills",
+              "Letzter Fill",
+              "Erkannt nach",
+              "Hebel",
+            ]}
+            rows={d.flow.events
+              .slice(0, 20)
+              .map((e) => [
+                e.alias,
+                e.coin,
+                e.kind,
+                e.fills,
+                when(e.stamp),
+                fmt((e.observed - e.stamp) / 1000, 1) + " s",
+                fmt(e.leverage),
+              ])}
+          />
+          <details>
+            <summary>Beobachtete Wallets</summary>
+            <Table
+              head={["Alias", "Positionen", "Hebel", "Stand"]}
+              rows={d.flow.wallets.map((w) => [
+                w.alias,
+                w.positions,
+                fmt(w.leverage),
+                when(w.stamp),
+              ])}
+            />
+          </details>
+        </>
+      )}
       <h2>Wallet Following · {follow?.pool ?? "–"} Wallets</h2>
       <p>
         {follow?.eligible ?? "–"} im Kernpool · {follow?.scans ?? "–"} Scans ·{" "}
@@ -689,8 +744,9 @@ export function Tracking({ path, follow }) {
                 )}
               />
               <p>
-                Keine privaten Testorders. Orderabgleich und Ausführung bleiben
-                ungeprüft. Echtgeldhandel gesperrt.
+                Private Bybit-Testnet-Prüfung separat über das Testprogramm.
+                Keine privaten Testorders im Dashboard. Orderabgleich und
+                Ausführung bleiben ungeprüft. Echtgeldhandel gesperrt.
               </p>
               <p>
                 {d.gaps} Kurslücken · Hyperliquid-Testnet{" "}
