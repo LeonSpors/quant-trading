@@ -392,6 +392,7 @@ class Desk:
         yield from self.s["accounts"]
         if self.deck:
             yield from self.deck["selected"]
+            yield from self.deck.get("p54", {}).get("accounts", [])
             for name, batch in self.deck["shadows"].items():
                 if alias is None or alias == name:
                     yield from batch
@@ -433,6 +434,8 @@ class Desk:
                     and e["kind"]
                     in ("Weniger", "Zu", "Wechsel", "Lücke", "Gegenhandel")
                 ):
+                    if selection.defer_reduction(a, e["kind"], now):
+                        continue
                     a.setdefault("exitReason", e.get("cause", e["kind"]))
                     paper.stop(a, now)
                 continue
@@ -663,6 +666,19 @@ class Desk:
             if q[0] <= a["stamp"]:
                 continue
             pos = a["position"]
+            if (
+                pos
+                and "reduceAt" in pos
+                and "exit" not in pos
+                and now >= pos["reduceAt"]
+            ):
+                a.setdefault("exitReason", "Weniger")
+                paper.stop(a, pos["reduceAt"])
+            if a.get("arm") == "cost" and a["pending"] and q[0] > a["pending"]["at"]:
+                bid, ask = frame[2], frame[4]
+                if (ask - bid) * 10000 / bid + 2 * D(str(a["rate"])) > 12:
+                    readiness.reject(a, "Kosten")
+                    continue
             if pos and pos["due"] <= now:
                 due = pos["due"]
                 rates = self.funding.setdefault(k, {})
@@ -784,9 +800,13 @@ class Desk:
         with self.engine.lock, self.engine.db:
             self.engine.write("p48", s)
             for e in self.changes:
+                label = e.get("label") or e.get("fill", e.get("trial", {})).get(
+                    "label", ""
+                )
+                channel = "p54" if label.startswith("P54 ") else "p48"
                 self.engine.db.execute(
                     "insert into journal(stamp,body) values(?,?)",
-                    (now, json.dumps(dict(p48=e))),
+                    (now, json.dumps({channel: e})),
                 )
             self.engine.pulse = copy.deepcopy(view)
         self.changes.clear()
@@ -831,6 +851,7 @@ def run(engine):
     with engine.lock:
         state = engine.load("p48") or initial()
         selection.start(state, clock(), paper.ledger)
+        selection.start_comparison(state["analysis"], clock(), paper.ledger)
         desk = Desk(engine, state)
     recent = [e["alias"] for e in engine.research.get("flow", {}).get("events", [])]
     people = dict(

@@ -286,6 +286,21 @@ function Selection({ data: s, p }) {
         Gewinne positiv. Netto muss die Gebühren übersteigen. Maximal fünf
         Quellen, eine pro Gruppe.
       </p>
+      {book.comparison?.length > 0 && (
+        <>
+          <h2>Kosten und Haltedauer · seit {when(s.comparisonStart)}</h2>
+          <Table
+            head={["Variante", "Abschlüsse", "Offen", "Brutto", "Gebühren", "Spread", "Funding", "Netto", "Inkl. offen", "Max. DD", "Gefiltert", "Verzögert"]}
+            rows={book.comparison.map((a) => [
+              {control: "Referenz", cost: "Nur Kosten", hold: "Nur Haltedauer"}[a.arm],
+              a.closed, a.active ? "Ja" : "Nein",
+              ...["gross", "fees", "spread", "funding", "net", "equityNet"].map((k) => fmt(a[k], 4)),
+              fmt(a.dd * 100, 2) + " %", a.filtered, a.deferred,
+            ])}
+          />
+          <p>Separate Direktkopien ab gleichem Start. Der Kostenfilter erlaubt beim ersten Folgekurs höchstens 12 Basispunkte für Spread und beide Gebühren. Die Haltedauer verschiebt nur Teilreduktionen bis 60 Sekunden nach Einstieg. Schutzsignale bleiben sofort wirksam. Brutto bis Netto umfasst abgeschlossene Kopien.</p>
+        </>
+      )}
       <h2>Wann deckt die Bewegung die Kosten?</h2>
       <Table
         head={[
