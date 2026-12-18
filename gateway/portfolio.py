@@ -377,7 +377,7 @@ def fetch_spot():
         client.close()
 
 
-def fetch_frames(state, specs, pool, now):
+def fetch_frames(state, specs, pool, now, shared):
     keys = set()
     due = {}
     for p in state["items"]:
@@ -392,10 +392,12 @@ def fetch_frames(state, specs, pool, now):
                 due[k, a["position"]["due"]] = pool.submit(
                     feeds.funding, k, a["position"]["due"]
                 )
-    jobs = {k: pool.submit(feeds.quote, k) for k in keys if k in specs}
-    quotes = {}
+    jobs = {
+        k: pool.submit(feeds.quote, k) for k in keys if k in specs and k not in shared
+    }
+    quotes = {k: q for k, q in shared.items() if k in keys and k in specs}
     try:
-        quotes = fetch_spot()
+        quotes.update(fetch_spot())
     except Exception:
         pass
     rates = {}
@@ -633,7 +635,8 @@ class Engine:
             s = copy.deepcopy(self.s)
             previous = self.s
         try:
-            recent = signals()
+            shared = {}
+            recent = signals(shared)
         except Exception:
             recent = None
         now = clock()
@@ -658,7 +661,7 @@ class Engine:
             for a in p["legs"] + p["bench"]:
                 if a["capital"]:
                     prepare(a, recent, now)
-        frames, rates = fetch_frames(s, specs, pool, now)
+        frames, rates = fetch_frames(s, specs, pool, now, shared)
         now = clock()
         events = []
         for p in s["items"]:

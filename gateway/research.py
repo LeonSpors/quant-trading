@@ -5,6 +5,8 @@ import math
 import os
 import statistics
 import time
+from threading import Thread
+from urllib.error import HTTPError
 from pathlib import Path
 from urllib.request import urlopen
 from p27.accounts import read, INFO
@@ -36,12 +38,14 @@ def wallet(person, cut):
         else None
     )
     try:
+        time.sleep(12)
         state = read(INFO, dict(type="clearinghouseState", user=address))[
             "marginSummary"
         ]
         equity = float(state["accountValue"])
         if equity > 0:
             sample["leverage"] = float(state["totalNtlPos"]) / equity
+        time.sleep(12)
         fills = read(
             INFO,
             dict(
@@ -60,6 +64,9 @@ def wallet(person, cut):
                     and f["dir"] == "Close " + side
                     and f["feeToken"] == "USDC"
                 )
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise
     except Exception:
         pass
     return sample, daily
@@ -69,12 +76,17 @@ def board():
     cut = int(time.time() * 1000) // DAY * DAY
     people = json.loads(Path(os.environ["PUBLIC_WATCH"]).read_text())["people"]
     rows = []
-    for person in people:
+    for i, person in enumerate(people):
+        if i:
+            time.sleep(75)
         try:
             rows.append(wallet(person, cut))
+        except HTTPError as exc:
+            if exc.code == 429:
+                raise
+            rows.append((dict(alias=person["alias"], days=0, score=None), {}))
         except Exception:
             rows.append((dict(alias=person["alias"], days=0, score=None), {}))
-        time.sleep(0.25)
     for a, x in rows:
         pairs = []
         for b, y in rows:
@@ -178,7 +190,21 @@ def studies(routes):
     return result
 
 
+def refresh_watch(engine):
+    # Avoid competing with the live collectors. Leave the last complete report
+    # available while refreshing, including on throttling and restarts.
+    while True:
+        time.sleep(120)
+        try:
+            report = board()
+            engine.publish(dict(wallets=report))
+        except Exception:
+            print("Wallet report deferred", flush=True)
+        time.sleep(3600)
+
+
 def monitor(engine, routes):
+    Thread(target=refresh_watch, args=(engine,), daemon=True).start()
     while True:
         try:
             summary = studies(routes)
@@ -198,10 +224,6 @@ def monitor(engine, routes):
             engine.publish(
                 dict(studies=summary, testnet=check, checked=int(time.time() * 1000))
             )
-            if time.time() - engine.last_board > 3600:
-                data = board()
-                engine.publish(dict(wallets=data))
-                engine.last_board = time.time()
         except Exception:
             print("Research refresh unavailable", flush=True)
         time.sleep(900)
