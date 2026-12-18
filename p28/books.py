@@ -169,16 +169,23 @@ def step(a, coin, frame, t, spec, rates):
         size = (budget / price / step_size).to_integral_value(
             rounding=ROUND_DOWN
         ) * step_size
-        if (
-            t - s["at"] > 30000
-            or (p - b) / b > D(".002")
-            or size > depth
-            or size < D(spec["size"])
-            or price * size < D(spec["minimum"])
-        ):
-            a.update(
-                missed=a["missed"] + 1, reason="Zeit, Spread, Tiefe oder Mindestgröße"
-            )
+        reason = (
+            "Signal abgelaufen"
+            if t - s["at"] > 30000
+            else "Spread"
+            if (p - b) / b > D(".002")
+            else "Tiefe"
+            if size > depth
+            else "Mindestmenge"
+            if size < D(spec["size"])
+            else "Mindestwert"
+            if price * size < D(spec["minimum"])
+            else None
+        )
+        if reason:
+            counts = a.setdefault("rejects", {})
+            counts[reason] = counts.get(reason, 0) + 1
+            a.update(missed=a["missed"] + 1, reason=reason)
             return
         fee = size * price * D(str(spec["bps"])) / 10000
         q = size * s["direction"]
@@ -209,7 +216,7 @@ def step(a, coin, frame, t, spec, rates):
             price=str(price),
             fee=str(fee),
         )
-    if coin == "BTC" and a["mode"] in TECH and len(closes) >= 16:
+    if coin == a.get("target", "BTC") and a["mode"] in TECH and len(closes) >= 16:
         signal = strategy(a["mode"], closes)
         if signal:
             direction = 1 if signal == "buy" else -1
