@@ -213,6 +213,189 @@ function Controls({ p, d, ask }) {
     </section>
   );
 }
+function Pulse({ data: x, p }) {
+  if (!x?.rows)
+    return (
+      <section>
+        <h2>Wallet-Stream</h2>
+        <p>
+          Verbindung wird aufgebaut. Der separate Positionsvergleich läuft
+          weiter.
+        </p>
+      </section>
+    );
+  const rows = x.rows.filter((a) => a.portfolio === p.id);
+  const fresh = Date.now() - x.stamp < 15000;
+  const fmtMs = (v) => (v == null ? "–" : fmt(v / 1000, 2) + " s");
+  const ranked = rows
+    .flatMap((a) =>
+      Object.entries(a.profiles).map(([id, t]: [string, any]) => ({
+        ...t,
+        id,
+        label: a.label,
+      })),
+    )
+    .sort((a, b) => b.net - a.net);
+  const active = Object.entries(x.activity || {})
+    .map(([id, t]: [string, any]) => ({ ...t, id }))
+    .sort((a, b) => b.fills - a.fills);
+  return (
+    <section>
+      <div className="p27-info">
+        <h2>
+          Wallet-Stream · {p.venue} · {p.capital} USDC
+        </h2>
+        <span className={fresh && x.books === 14 ? "up" : "warn"}>
+          {fresh ? x.books + " / 14 Orderbücher aktuell" : "Daten veraltet"}
+        </span>
+      </div>
+      <div className="p27-cards p48">
+        <article>
+          <small>Wallets mit Ausgangsbestand</small>
+          <strong>
+            {x.ready} / {x.total}
+          </strong>
+          <small>{x.checks} Kontoprüfungen</small>
+        </article>
+        <article>
+          <small>Erfasste Ausführungen</small>
+          <strong>{x.matched}</strong>
+          <small>
+            {x.verified} bestätigte Änderungen · {x.unverified} ungeklärt
+          </small>
+        </article>
+        <article>
+          <small>Trade bis Bestätigung · Median</small>
+          <strong>{fmtMs(x.median)}</strong>
+          <small>
+            Letzte {x.delaysCount ?? x.verified} Änderungen · Ziel unter 5 s
+          </small>
+        </article>
+      </div>
+      <p>
+        Seit {when(x.start)} · {x.errors} Abruffehler · {x.gaps} Unterbrechungen
+        · {x.duplicates} Duplikate · {x.late} verspätet · {x.skipped}{" "}
+        übersprungen
+      </p>
+      <Table
+        head={[
+          "Variante",
+          "Markt",
+          "Position",
+          "Netto",
+          "Max. DD",
+          "Abschlüsse",
+          "Ohne Top 2",
+          "Kosten¹",
+          "Ausführung²",
+          "Abweichung bp",
+          "Wartekosten bp",
+          "Status",
+          "Offene Kriterien",
+        ]}
+        rows={rows.map((a) => [
+          a.label,
+          a.market || "–",
+          a.position ? (Number(a.position.qty) > 0 ? "Long" : "Short") : "–",
+          fmt(net(a), 4),
+          pct(a.maxDD),
+          a.closed,
+          fmt(a.adjusted, 4),
+          fmt(+a.fees + +a.funding, 4),
+          fmtMs(a.execution),
+          fmt(a.drift),
+          fmt(a.waitCost),
+          a.reason,
+          a.missing.join(" · ") || "Manuell prüfen",
+        ])}
+      />
+      <p>
+        ¹ Gebühren und Funding. Der Spread steckt im Ausführungskurs. ² Letzter
+        Einstieg ab Bestätigung. Positive Basispunkte bedeuten Mehrkosten
+        gegenüber dem Originaltrade bzw. der ersten beobachteten Geld- oder
+        Briefseite nach Eingang. Fehlende Referenzen bleiben offen.
+      </p>
+      <p>
+        Direct folgt bestätigten Einstiegen und Aufstockungen. Consensus
+        verlangt eine zweite, separat gruppierte Wallet innerhalb von 60 s.
+        Smart prüft Zeit, Kurs, Tiefe, Kosten, Hebel und bisherige Abschlüsse.
+        Alle Varianten sind Paper-Läufe ohne Serverkosten. Echtgeld gesperrt.
+      </p>
+      <h2>Wallet-Ergebnisse nach Kosten</h2>
+      {ranked.length ? (
+        <Table
+          head={[
+            "Wallet",
+            "Variante",
+            "Abschlüsse",
+            "Netto",
+            "DD realisiert",
+            "Ø Haltedauer",
+            "Top-Gewinn",
+          ]}
+          rows={ranked.map((t) => [
+            t.id,
+            t.label,
+            t.closed,
+            fmt(t.net, 4),
+            pct(t.dd),
+            fmt(t.held / t.closed / 60000, 1) + " min",
+            pct(t.positive ? t.best / t.positive : null),
+          ])}
+        />
+      ) : (
+        <p>Noch keine abgeschlossenen Kopien für dieses Portfolio.</p>
+      )}
+      <details>
+        <summary>Aktive Wallets und Ablehnungen</summary>
+        <Table
+          head={["Alias", "Gruppe", "Fills", "Letzter Trade"]}
+          rows={active.map((t) => [
+            t.id,
+            x.groups[t.id] || t.id,
+            t.fills,
+            when(t.stamp),
+          ])}
+        />
+        <Table
+          head={["Variante", "Grund", "Anzahl"]}
+          rows={rows.flatMap((a) =>
+            Object.entries(a.rejects || {}).map(([reason, n]) => [
+              a.label,
+              reason,
+              n,
+            ]),
+          )}
+        />
+      </details>
+      <h2>Bestätigte Änderungen</h2>
+      <Table
+        head={[
+          "Zeit",
+          "Wallet",
+          "Markt",
+          "Aktion",
+          "Richtung",
+          "Fills",
+          "Erkennung",
+          "Abgleich",
+          "Quellhebel",
+        ]}
+        rows={x.events.map((e) => [
+          when(e.stamp),
+          e.alias,
+          e.coin,
+          e.kind,
+          e.direction > 0 ? "Long" : e.direction < 0 ? "Short" : "–",
+          e.fills,
+          fmtMs(e.seen - e.stamp),
+          fmtMs(e.checked - e.seen),
+          fmt(e.lev),
+        ])}
+      />
+    </section>
+  );
+}
 function Studies({ d, p, report }) {
   return (
     <>
@@ -509,7 +692,7 @@ export function Tracking({ path, follow }) {
       }
     }
     load();
-    const timer = setInterval(load, 10000);
+    const timer = setInterval(load, tab === 2 || tab === 1 ? 3000 : 10000);
     fetch("/p24/results")
       .then((r) => (r.ok ? r.json() : null))
       .then(archive)
@@ -518,7 +701,7 @@ export function Tracking({ path, follow }) {
       alive = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [tab]);
   useEffect(() => {
     if (cmd) {
       note("");
@@ -696,6 +879,11 @@ export function Tracking({ path, follow }) {
               />
             </section>
           )}
+          {(tab === 1 || tab === 2) &&
+            p.currency === "USDC" &&
+            ["global", "hl"].includes(p.region) && (
+              <Pulse data={d.pulse} p={p} />
+            )}
           {tab === 1 && <Studies d={d} p={p} report={report} />}
           {tab === 2 && <Wallets d={d} follow={follow} />}
           {tab === 3 && <Controls p={p} d={d} ask={ask} />}

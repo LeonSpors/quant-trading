@@ -19,15 +19,19 @@ MARKETS = ("BTC", "ETH", "SOL")
 MODES = ("Neue Position", "Aufstockung", "Marktkosten")
 
 
-def discover(seed):
+def discover(seed, count=12, prefix="L"):
     seen = {p["address"].lower() for p in seed}
     extra = []
     with urlopen(
         "https://stats-data.hyperliquid.xyz/Mainnet/leaderboard", timeout=10
     ) as response:
-        raw = response.read(512000).decode(errors="ignore").split("[", 1)[1]
+        raw = (
+            response.read(512000 if count <= 12 else 4000000)
+            .decode(errors="ignore")
+            .split("[", 1)[1]
+        )
     decoder = json.JSONDecoder()
-    while len(extra) < 12:
+    while len(extra) < count:
         raw = raw.lstrip(", \n\t\r")
         row, n = decoder.raw_decode(raw)
         raw = raw[n:]
@@ -41,7 +45,7 @@ def discover(seed):
             and D(stats["month"]["pnl"]) > 0
         ):
             seen.add(addr)
-            extra.append(dict(address=addr, alias="L%02d" % (len(extra) + 1)))
+            extra.append(dict(address=addr, alias=prefix + "%02d" % (len(extra) + 1)))
     return extra
 
 
