@@ -4,7 +4,7 @@ import { digest, validatePlan, metrics } from "./comparison.ts";
 export const groups = [
   { title: "Dashboard", routes: ["overview"] },
   { title: "Trading", routes: ["positions", "orders", "journal"] },
-  { title: "Strategien", routes: ["manage", "versions"] },
+  { title: "Strategien", routes: ["following", "manage", "versions"] },
   { title: "Portfolio", routes: ["allocation", "limits"] },
   {
     title: "Research",
@@ -29,7 +29,7 @@ export const groups = [
       "intelligence",
     ],
   },
-  { title: "Märkte", routes: ["markets", "discovery", "smart-money"] },
+  { title: "Märkte", routes: ["quotes", "markets", "discovery", "smart-money"] },
   { title: "Einstellungen", routes: ["accounts", "system", "settings"] },
 ];
 

@@ -494,11 +494,13 @@ def create_app(verifier=None, host=None):
         )
         return result
 
+    @app.get("/api/follow")
     @app.route("/api/paper", methods=["GET", "POST"])
     def paper():
         if request.method == "POST" and not request.is_json:
             return "", 415
-        conn = HTTPConnection("paper-engine", 8790, timeout=4)
+        service = "wallet-paper" if request.path == "/api/follow" else "paper-engine"
+        conn = HTTPConnection(service, 8790, timeout=4)
         try:
             conn.request(
                 request.method, "/paper",
