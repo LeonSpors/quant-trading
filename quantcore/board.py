@@ -30,6 +30,7 @@ LABELS = {
     "collateral": "Sicherheiten",
 }
 GATES = dict(data_verified="Datenprüfung", causal="Kausalität", days="Tage",
+             min_market_closures="Abschlüsse je Markt", two_profitable_markets="BTC und ETH profitabel",
              trades="Abschlüsse", sharpe="Sharpe", max_drawdown="Drawdown", total_net="Netto",
              deflated_sharpe_probability="Mehrfachtests", overfit_probability="Überanpassung",
              neighbours_positive="Nachbarvarianten", sharpe_double_costs="Doppelte Gebühren",
@@ -68,6 +69,13 @@ def streams(db, stamp, count):
 
 def overview(account, stamp):
     data = json.loads(Path("/research/summary.json").read_text())
+    try:
+        archive = json.loads(Path("/archive/summary.json").read_bytes())
+        if not 0 <= stamp-archive["stamp"] < 4500000:
+            archive = {}
+    except (OSError, ValueError, TypeError, KeyError):
+        archive = {}
+    venue = account.split("/")[0]
     with closing(reader("/history/history.sqlite")) as db:
         coverage, active = streams(db, stamp, 14)
         orphan = db.execute("select count(*) from entries where signal is null").fetchone()[0]
@@ -93,12 +101,16 @@ def overview(account, stamp):
             failed = [x["check"] for x in report["reviews"].get(report["stage_reached"], [])
                       if not x["passed"]]
             details = dict(days=report["verified_days"], coverage=report["minimum_coverage"],
+                           credited=report.get("archive", {}).get("credited", 0),
                            time=datetime.fromtimestamp(report["completed"]/1000, timezone.utc)
                            .strftime("%d.%m.%Y %H:%M UTC"))
         elif key == "A" and account.startswith("Bybit/") and data.get("proxy"):
             stages = data["proxy"]["primary"]
         eligible = (account, key) in grants and key in data["accounts"][account].get("approved", [])
+        diagnostic = archive.get("venues",{}).get(venue,{}).get("reports",{}).get(key,{})
+        wallet = archive.get("wallet",{}).get("accounts",{}).get(account) if key == "B" else None
         rules.append(dict(key=key, name=rule["name"], stages=stages, eligible=eligible,
+                          diagnostic=diagnostic, wallet=wallet,
                           details=details,
                           gates=[] if eligible else [GATES.get(k, "Weitere Prüfung") for k in failed]
                           or ["Übergabe ausstehend"],
@@ -144,6 +156,7 @@ def create_app(host=None):
 
 def manifest(revision, image):
     obj = deployment("paper-board", "quantcore.board", revision, image, [
+        ("archive", "/srv/quant/live/market-archive", "/archive", True),
         MOUNT,
         ("history", "/srv/quant/live/paper-history", "/history", True),
         ("research", "/srv/quant/live/paper-rules", "/research", True),

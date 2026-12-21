@@ -13,10 +13,12 @@ from .history import DAY, digest, reader
 from .validation_replay import replay
 from .validation_stats import PLAN, START, SCENARIOS, VARIANTS, evaluate, sharpe
 from .workload import deployment
+from .archive_replay import manifest, prepare, merge
 
 GRACE = 15 * 60000
 METHOD = digest(PLAN, *[Path(__file__).with_name(name).read_text(encoding="utf-8")
-                        for name in ("validator.py", "validation_stats.py", "validation_replay.py")])
+                        for name in ("validator.py", "validation_stats.py", "validation_replay.py",
+                                     "archive_replay.py", "history_plan.json")])
 STUDY = digest(VERSION, METHOD)
 SCOPES = [(a, r) for a in ACCOUNTS for r in RULES]
 
@@ -67,7 +69,7 @@ def trial_population(history):
     return trials
 
 
-def generate(db, cutoff, stamp):
+def generate(db, cutoff, stamp, archive_key=None):
     history = {key: [] for key in SCOPES}
     for a, r, body in db.execute("select account,rule,body from daily where study=? and day<? order by day",
                                   (STUDY, cutoff)):
@@ -84,6 +86,8 @@ def generate(db, cutoff, stamp):
             first = next((i for i, row in enumerate(rows)
                           if not row.get("warmup") and row["decisions"] > 0), len(rows))
             history[key] = rows[first:]
+    warmup = {key: cutoff-START-len(rows) for key,rows in history.items()}
+    provenance = merge(db, archive_key, history)
     trials = trial_population(history)
     reports = {}
     for (account, rule), rows in history.items():
@@ -91,26 +95,29 @@ def generate(db, cutoff, stamp):
         reports[account, rule] = dict(
             account=account, rule=rule, version=VERSION, method=METHOD,
             scope="USDC-observed-books", completed=stamp, expires=(cutoff+1)*DAY + GRACE + 3600000,
-            dataset=digest(STUDY, account, rule, rows), start_day=cutoff-len(rows), end_exclusive=cutoff,
-            warmup_days=cutoff-START-len(rows),
+            dataset=digest(STUDY, account, rule, archive_key, rows),
+            start_day=rows[0]["day"] if rows else cutoff, end_exclusive=cutoff,
+            archive=provenance[account,rule], current_start=START+warmup[account,rule],
+            warmup_days=warmup[account,rule],
             scenarios_declared=SCENARIOS, planned_trials=len(SCOPES)*len(SCENARIOS),
             verified_days=sum(r["verified"] for r in rows),
             decisions=sum(r["decisions"] for r in rows),
             minimum_coverage=min((r["coverage"] for r in rows), default=None), **stats)
     with db:
         db.executemany("insert into reports values(?,?,?,?,?)", [
-            (STUDY, cutoff, a, r, json.dumps(report, allow_nan=False))
+            (digest(STUDY, archive_key), cutoff, a, r, json.dumps(report, allow_nan=False))
             for (a, r), report in reports.items()])
     return reports
 
 
 def refresh(db, history, research, stamp, root=DIRECTORY):
     cutoff = max(START, (stamp-GRACE)//DAY)
+    archive_key = prepare(db, manifest())
     reports = {(a, r): json.loads(body) for a, r, body in db.execute(
-        "select account,rule,body from reports where study=? and cutoff=?", (STUDY, cutoff))}
+        "select account,rule,body from reports where study=? and cutoff=?", (digest(STUDY, archive_key), cutoff))}
     if set(reports) != set(SCOPES):
         accumulate(db, history, research, cutoff)
-        reports = generate(db, cutoff, stamp)
+        reports = generate(db, cutoff, stamp, archive_key)
     for (a, r), report in reports.items():
         path = path_for(root, a, r)
         if not path.exists() or path.read_bytes() != json.dumps(report, sort_keys=True).encode():
@@ -143,6 +150,7 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) == 3:
         obj = deployment("validation", "quantcore.validator", *sys.argv[1:], [
+            ("observations", "/srv/quant/live/observations", "/observations", True),
             ("history", "/srv/quant/live/paper-history", "/history", True),
             ("research", "/srv/quant/live/paper-rules", "/research", True),
             ("state", "/srv/quant/live/validation", "/data", False),

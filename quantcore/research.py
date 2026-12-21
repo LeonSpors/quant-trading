@@ -80,10 +80,10 @@ def gate(rule, proxy):
         evidence.update(days=x["days"], total_net=x["net"], max_drawdown=-x["drawdown"],
                         sharpe=min(x["sharpe"], proxy["late"]["full"]["sharpe"]))
     stage = "RESEARCH"
-    while stage != "PAPER" and advance(stage, evidence) != stage:
-        stage = advance(stage, evidence)
-    return dict(stage=stage, eligible=approved(evidence),
-                failed=[x["check"] for x in review(stage, evidence) if not x["passed"]])
+    while stage != "PAPER" and advance(stage, evidence, rule) != stage:
+        stage = advance(stage, evidence, rule)
+    return dict(stage=stage, eligible=approved(evidence, rule),
+                failed=[x["check"] for x in review(stage, evidence, rule) if not x["passed"]])
 
 
 def log(db, account, rule, signal, stamp, reason, target=None, occupied=0):

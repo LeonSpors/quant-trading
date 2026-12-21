@@ -45,10 +45,21 @@ th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first
 {% endfor %}</tbody></table></div>
 {% if rule.details %}
 <p>Bericht vom {{ rule.details.time }} · {{ rule.details.days }} geprüfte UTC-Tage · Mindestabdeckung {{ pct(rule.details.coverage) }}</p>
+<p>Davon {{ rule.details.credited }} historische Tage angerechnet · Keine Anrechnung auf die 90 Tage Vorwärtsprüfung</p>
 <p>Beobachtete Orderbücher · Letzte 30 % der Entwicklungstage als Validierungsfenster</p>
 {% else %}<p class="warn">Kein aktueller Validierungsbericht verfügbar.</p>
 {% if rule.stages %}<p>Bybit-Modell für beide Kontogrößen · 20 bp je Umsatzseite, ohne Funding, Tiefenprüfung und Rundung. Validierung umfasst die letzten 30 % der Entwicklungsdaten.</p>{% endif %}
 {% endif %}
+{% if rule.diagnostic %}
+<details><summary>Historische Modellrechnung · ohne Freigabewirkung</summary>
+<p>Tageskurse und Funding, ohne historische Ausführungstiefe. Gleiche Modellrendite für beide Kontogrößen. Basisgebühr 20 bp je Umsatzseite.</p>
+<div class="scroll"><table><thead><tr><th>Szenario</th><th>Tage</th><th>Brutto</th><th>Netto</th><th>Max. DD</th><th>Letzte 30 % netto</th></tr></thead><tbody>
+{% for k,label in [('base','Basis'),('double','Doppelte Kosten'),('late','Ein Tag später')] %}
+{% set d=rule.diagnostic[k] %}
+<tr><td>{{ label }}</td><td>{{ d.full.days }}</td><td>{{ pct(d.full.gross) }}</td><td>{{ pct(d.full.net) }}</td><td>{{ pct(d.full.drawdown) }}</td><td>{{ pct(d.validation.net) }}</td></tr>
+{% endfor %}</tbody></table></div></details>
+{% elif rule.wallet %}<p>Historisches Wallet-Screening · {{ rule.wallet.signals }} Signale · {{ rule.wallet.candidates }} Kandidaten. Frühere Zusammensetzung und Kurse lückenhaft. Keine Anrechnung.</p>
+{% else %}<p>Historischer Import ausstehend oder veraltet.</p>{% endif %}
 {% if rule.eligible %}<p>Automatische Übergabe aktiv. Jede Ausführung unterliegt der Kurs- und Risikoprüfung.</p>
 {% else %}<p><strong>Fehlende oder verfehlte Kriterien</strong> · {{ rule.gates|join(' · ') }}</p>{% endif %}
 <p><strong>Beobachtungen</strong>{% for reason,n in rule.reasons %} · {{ reason }} ({{ n }}){% else %} · Noch keine Daten{% endfor %}</p>

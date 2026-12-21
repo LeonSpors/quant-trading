@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .execution import ACCOUNTS
 from .history import digest
-from .lifecycle import GATES, advance
+from .lifecycle import checks, advance
 from .primary import REGISTER
 
 DIRECTORY = Path("/validation")
@@ -21,7 +21,7 @@ STAGES = ("RESEARCH", "BACKTEST", "VALIDATION")
 
 def version():
     h = hashlib.sha256()
-    for name in ("primaries.json", "primary.py", "research.py", "execution.py",
+    for name in ("primaries.json", "history_plan.json", "primary.py", "research.py", "execution.py",
                  "history.py", "paper.py", "handoff.py", "lifecycle.py"):
         h.update(Path(__file__).with_name(name).read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()
@@ -30,18 +30,18 @@ def version():
 VERSION = version()
 
 
-def approved(evidence):
+def approved(evidence, rule=None):
     if not isinstance(evidence, dict):
         return False
     for stage in STAGES:
-        for check in GATES[stage]:
+        for check in checks(stage, rule):
             x = evidence.get(check.key)
             if type(check.limit) is bool:
                 if x is not True:
                     return False
             elif type(x) not in (float, int) or not -1e100 < x < 1e100 or not math.isfinite(x):
                 return False
-            elif check.key in ("days", "trades", "variants_declared") and type(x) is not int:
+            elif check.key in ("days", "trades", "variants_declared", "min_market_closures") and type(x) is not int:
                 return False
             elif check.key in ("positive_years", "largest_symbol_share", "neighbours_positive",
                                "prob_drawdown_within_limit") or check.key.endswith("_probability"):
@@ -49,7 +49,9 @@ def approved(evidence):
                     return False
             elif check.key == "max_drawdown" and x > 0:
                 return False
-        if advance(stage, evidence) == stage:
+            if rule in ("A", "C") and check.key == "largest_symbol_share" and x < .5:
+                return False
+        if advance(stage, evidence, rule) == stage:
             return False
     return True
 
@@ -65,7 +67,7 @@ def finish_validation(root, report):
     dest = path_for(root, report["account"], report["rule"])
     report = dict(report)
     if "stage_reached" not in report:
-        report["stage_reached"] = "PAPER" if approved(report.get("evidence")) else "VALIDATION"
+        report["stage_reached"] = "PAPER" if approved(report.get("evidence"), report["rule"]) else "VALIDATION"
     with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as f:
         try:
             data = json.dumps(report, allow_nan=False, sort_keys=True)
@@ -91,7 +93,7 @@ def validations(stamp, root=DIRECTORY):
                         and re.fullmatch("[0-9a-f]{64}", report["dataset"])
                         and type(report["completed"]) is int and type(report["expires"]) is int
                         and 0 < report["completed"] <= stamp < report["expires"]
-                        and approved(report["evidence"])):
+                        and approved(report["evidence"], rule)):
                     results[account, rule] = (hashlib.sha256(raw).hexdigest(), report["completed"])
             except (OSError, ValueError, TypeError, KeyError, RecursionError):
                 continue
