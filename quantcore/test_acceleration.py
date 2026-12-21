@@ -10,6 +10,24 @@ def sample(d, parent=None, ok=True):
     return dict(day=d, parent=parent, id=d, verified=ok, results=results)
 
 
+class Warmup(unittest.TestCase):
+    def test_seed(self):
+        from .study_review import seed, markets, initialize, DAY
+        from .backfill import WALLET
+        d = WALLET+2
+        s = "Bybit/BTC"
+        state = initialize(d*DAY+5)
+        packet = dict(stamp=d*DAY+2,bars={s:{str(d-1):100,str(d):101,str(WALLET-1):102}})
+        funding = dict(stamp=d*DAY+2,rates={s:[[(d-1)*DAY+i*DAY//3,.01] for i in range(3)]})
+        seed(state,packet,funding)
+        empty = dict(stamp=0,rates={})
+        self.assertEqual(markets(state,empty,d)[s],({},{}))
+        bars,rates = markets(state,empty,d+1)[s]
+        self.assertEqual(list(bars),[d-1])
+        self.assertEqual(list(rates),[d-1])
+        self.assertEqual(state["days"],{})
+
+
 class Lanes(unittest.TestCase):
     def test_limit_and_retry(self):
         from unittest.mock import Mock

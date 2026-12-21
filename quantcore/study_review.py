@@ -11,6 +11,7 @@ from p28.feeds import HOUR
 from .development_sources import atomic
 from .execution import ACCOUNTS
 from .handoff import approved, VERSION
+from .study_warmup import seed
 from .intraday import CRASH
 from .history import DAY, digest, reader
 from .lifecycle import GATES
@@ -22,7 +23,7 @@ from .workload import deployment
 ROOT, LAB = Path("/data"), Path("/lab")
 SCOPES = [(a,r) for a in ACCOUNTS for r in PRIMARY]
 METHOD = digest(VERSION, PRIMARY, VARIANTS, *[Path(__file__).with_name(f+".py").read_text(encoding="utf-8")
-    for f in ("study_observed","study_review","study_series","study_execution","study_trend",
+    for f in ("study_warmup","study_observed","study_review","study_series","study_execution","study_trend",
               "study_wallet","study_carry","validation_stats")])
 FORWARD = next(c.limit for c in GATES["FORWARD_VALIDATION"] if c.key=="paper_days")
 
@@ -132,7 +133,11 @@ def markets(state,bootstrap,day):
             s = venue+"/"+coin
             rates = {}
             interval = 8*HOUR if venue=="Bybit" else HOUR
-            for source in (bootstrap["rates"].get(s,[]) if bootstrap["stamp"]<=day*DAY else [],
+            saved = state.get("seed",{})
+            def prior(kind):
+                return [(int(t),v) for t,(known,v) in saved.get(kind,{}).get(s,{}).items()
+                        if known<=day*DAY]
+            for source in (prior("rates"),bootstrap["rates"].get(s,[]) if bootstrap["stamp"]<=day*DAY else [],
                            state["payments"].get(s,{}).items()):
                 for t,r in source:
                     t = int(t)
@@ -141,6 +146,9 @@ def markets(state,bootstrap,day):
             complete = {d:[row[t] for t in sorted(row)] for d,row in rates.items()
                         if set(row)==set(range(d*DAY,(d+1)*DAY,interval))}
             bars = {int(d):[0,0,0,c,1] for d,c in state["closes"].get(s,{}).items() if int(d)<day}
+            for d,c in prior("bars"):
+                if d<day:
+                    bars.setdefault(d,[0,0,0,c,1])
             out[s] = (bars,complete)
     return out
 
@@ -223,7 +231,11 @@ def publish(state,now,screen):
                 rows = [r["outcomes"][key] for r in screen["days"].values() if key in r["outcomes"]]
                 n = sum(r["n"] for r in rows)
                 wallet[name] = dict(n=n,net=sum(r["net"] for r in rows)/n if n else None)
-        display[k] = dict(item,paper=metrics(days),forward_required=FORWARD,
+        inputs = [x for s,x in state.get("warmup",{}).items() if s.split("/")[0]==k.split("/")[0]]
+        idx = int(k.endswith("/C"))
+        warm = {} if k.endswith("/B") else dict(available=min((x[idx] for x in inputs),default=0),
+                                                required=8 if idx else 182)
+        display[k] = dict(item,warmup=warm,paper=metrics(days),forward_required=FORWARD,
                           wallet=wallet,enabled=p.get("enabled",False))
     counts = Counter()
     for data in screen["days"].values():
@@ -253,7 +265,13 @@ def run():
                     enroll(state,state["reports"],day)
                 with closing(reader("/history/history.sqlite")) as h, closing(reader("/research/research.sqlite")) as r:
                     ticks = events(h,r,lo,hi,LAB)
-                step(state,day,hi,ticks,screen["days"],markets(state,bootstrap,day))
+                path_seed = LAB/"warmup.json"
+                seed(state,load(path_seed) if path_seed.exists() else dict(stamp=0,bars={}),bootstrap)
+                prices = markets(state,bootstrap,day)
+                state["warmup"] = {s:[sum(i in bars for i in range(day-182,day)),
+                                      sum(i in rates for i in range(day-8,day))]
+                                   for s,(bars,rates) in prices.items()}
+                step(state,day,hi,ticks,screen["days"],prices)
             versions = [(LAB/(rule+"-series.json")).stat().st_mtime_ns for rule in ("A","C")]
             if (not state["reports"] or state.get("evaluated")!=state["cursor"]//DAY
                     or (state.get("versions")!=versions and not state["paper"])):
@@ -271,10 +289,12 @@ def run():
 
 if __name__=="__main__":
     if len(sys.argv)==3:
-        print(json.dumps(deployment("study-review","quantcore.study_review",*sys.argv[1:],[
+        manifest = deployment("study-review","quantcore.study_review",*sys.argv[1:],[
             ("lab","/srv/quant/live/study-lab","/lab",True),
             ("history","/srv/quant/live/paper-history","/history",True),
             ("research","/srv/quant/live/paper-rules","/research",True),
-            ("state","/srv/quant/live/study-review","/data",False)])))
+            ("state","/srv/quant/live/study-review","/data",False)])
+        manifest["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] = 5
+        print(json.dumps(manifest))
     else:
         run()
