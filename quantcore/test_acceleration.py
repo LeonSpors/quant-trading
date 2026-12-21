@@ -1,0 +1,23 @@
+import unittest
+from .test_study_review import ACCOUNT, T, prepared, quotes, consume
+from .study_review import assess, CRASH
+
+
+def sample(d, parent=None, ok=True):
+    results = consume(ACCOUNT,"A",T,prepared(),quotes(1000),{}, {})["results"]
+    for row in results.values():
+        row.update(flat=True, ready=True)
+    return dict(day=d, parent=parent, id=d, verified=ok, results=results)
+
+
+class Credit(unittest.TestCase):
+    def report(self, *rows):
+        return assess({(ACCOUNT,"A"):list(rows)}, {})[ACCOUNT+"/A"]
+
+    def test_start(self):
+        bad = sample(T,ok=False)
+        self.assertEqual(self.report(bad,sample(T+1,T))["development"],0)
+        self.assertEqual(self.report(bad,sample(T+1))["development"],1)
+        self.assertEqual(self.report(sample(CRASH),sample(T),sample(T+1,T))["development"],2)
+        self.assertEqual(self.report(sample(T),sample(T+2))["development"],1)
+        self.assertEqual(self.report(sample(T),sample(T+1,T,False),sample(T+2))["development"],1)
