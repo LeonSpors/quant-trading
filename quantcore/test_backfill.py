@@ -72,7 +72,15 @@ class BackfillTests(unittest.TestCase):
                  dict(symbol="BTCPERP",list=[[FIRST*DAY,1,1,1,1]])]
         with patch("quantcore.backfill.bybit",side_effect=pages) as fetch:
             download(self.db,"Bybit/BTC","bars",{})
-            self.assertIn("endTime="+str(END*DAY-1),fetch.call_args_list[0].args[0])
+            self.assertIn(f"&start={FIRST*DAY}&end={END*DAY-1}",fetch.call_args_list[0].args[0])
+            self.assertIn(f"&end={(FIRST+1)*DAY-1}",fetch.call_args.args[0])
+        with patch("quantcore.backfill.bybit",return_value=dict(list=[])) as fetch:
+            download(self.db,"Bybit/BTC","funding",{})
+            self.assertIn(f"&startTime={FIRST*DAY}&endTime={END*DAY-1}",fetch.call_args.args[0])
+        out_of_scope = dict(symbol="BTCUSDC",list=[[END*DAY,1,1,1,1]])
+        with patch("quantcore.backfill.bybit",return_value=out_of_scope):
+            with self.assertRaisesRegex(ValueError,"pagination"):
+                download(self.db,"Bybit/BTC/spot","bars",{})
         with patch("quantcore.backfill.read",side_effect=[
                 [dict(coin="BTC",time=FIRST*DAY,fundingRate=".001")],[]]) as fetch:
             download(self.db,"Hyperliquid/BTC","funding",{})
