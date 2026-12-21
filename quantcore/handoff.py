@@ -80,6 +80,26 @@ def finish_validation(root, report):
     os.replace(f.name, dest)
 
 
+def validation_scope(report):
+    evidence = report["evidence"]
+    archive = report.get("archive", {})
+    historical = archive.get("credited", 0)
+    if not historical:
+        return report["scope"] == "USDC-observed-books" and not evidence.get("development_days")
+    days = evidence["days"]
+    split = days*7//10
+    valid = report["validation"]
+    if (type(days) is not int or type(historical) is not int or not 0 < historical <= split
+            or evidence["development_days"] != historical or evidence["unseen_days"] != days-historical
+            or valid["days"] != days-split or not 0 < valid["net"] < math.inf
+            or "paper_days" in evidence):
+        return False
+    if archive["status"] == "daily development model":
+        return (report["scope"] == "USDC-daily-development" and report["rule"] in ("A","C")
+                and archive["halted_days"] == 0 and 0 < archive["registered"] <= report["completed"])
+    return report["scope"] == "USDC-observed-books" and archive["status"] == "observed development only"
+
+
 def validations(stamp, root=DIRECTORY):
     results = {}
     for account in ACCOUNTS:
@@ -89,13 +109,13 @@ def validations(stamp, root=DIRECTORY):
                 report = json.loads(raw)
                 if (report["account"] == account and report["rule"] == rule
                         and report["version"] == VERSION and report["stage_reached"] == "PAPER"
-                        and report["scope"] == "USDC-observed-books"
+                        and validation_scope(report)
                         and re.fullmatch("[0-9a-f]{64}", report["dataset"])
                         and type(report["completed"]) is int and type(report["expires"]) is int
                         and 0 < report["completed"] <= stamp < report["expires"]
                         and approved(report["evidence"], rule)):
                     results[account, rule] = (hashlib.sha256(raw).hexdigest(), report["completed"])
-            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 continue
     return results
 

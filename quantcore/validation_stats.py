@@ -102,18 +102,21 @@ def metrics(rows):
                 t=ratio * math.sqrt(len(rows)/365) if ratio is not None else None)
 
 
-def evaluate(rule, rows, trial_sharpes):
+def evaluate(rule, rows, trial_sharpes, historical=0):
     paths = {k: [r[k] for r in rows] for k in SCENARIOS}
     returns = {k: [r["net"] for r in path] for k, path in paths.items()}
     ratios = {k: sharpe(xs) for k, xs in returns.items()}
     base = paths["base"]
     full = metrics(base)
-    validation = metrics(base[len(base)*7//10:])
+    split = len(base)*7//10
+    development_tail = metrics(base[split:])
+    validation = metrics(base[max(split, historical):])
     delayed = ratios["late"]
     verified = bool(rows) and all(r["verified"] for r in rows)
     causal = bool(rows) and all(r["causal"] for r in rows)
     evidence = dict(hypothesis_written=bool(RULES[rule]["hypothesis"]), variants_declared=len(VARIANTS),
-                    days=len(rows), trades=full["trades"], causal=causal, data_verified=verified,
+                    days=sum(r["verified"] and r["causal"] for r in rows),
+                    trades=full["trades"], causal=causal, data_verified=verified,
                     sharpe_delayed=delayed, sharpe_double_costs=ratios["double"],
                     trials_counted=len(trial_sharpes))
     if rows:
@@ -144,11 +147,15 @@ def evaluate(rule, rows, trial_sharpes):
                         total_net=full["net"], positive_years=st.fmean(v > 1 for v in years.values()),
                         neighbours_positive=st.fmean(metrics(paths[k])["net"] > 0
                                                      for k in VARIANTS[1:]),
-                        walk_forward_sharpe=sharpe(perf[365:]),
+                        walk_forward_sharpe=sharpe(perf[max(historical,365):]),
                         deflated_sharpe_probability=deflated(perf, trial_sharpes),
                         overfit_probability=overfit([returns[k] for k in VARIANTS]))
         if len(rows) >= 1095 and full["trades"] >= 30:
             evidence["prob_drawdown_within_limit"] = survival(perf)
+    if historical:
+        evidence.update(development_days=historical, unseen_days=len(rows)-historical)
+        if historical > split or validation.get("net", 0) <= 0:
+            evidence["walk_forward_sharpe"] = None
     reviews = {k: review(k, evidence, rule) for k in STAGES}
     stage = "RESEARCH"
     for k in STAGES:
@@ -158,4 +165,5 @@ def evaluate(rule, rows, trial_sharpes):
     if stage == "PAPER" and not approved(evidence, rule):
         stage = "VALIDATION"
     return dict(stage_reached=stage, reviews=reviews, evidence=evidence,
-                full=full, validation=validation, scenarios={k: metrics(v) for k, v in paths.items()})
+                full=full, development_tail=development_tail, validation=validation,
+                scenarios={k: metrics(v) for k, v in paths.items()})
