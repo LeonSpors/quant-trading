@@ -78,6 +78,11 @@ def download(db, stream, kind, spots):
     if kind not in ("bars", "funding") or (spot and kind == "funding"):
         raise ValueError("product")
     start, stop = FIRST*DAY, END*DAY
+    if venue == "Hyperliquid" and kind == "funding":
+        # Pages arrive oldest first and commit atomically. Resume after an interruption.
+        last = db.execute("select max(due) from funding where stream=?", (stream,)).fetchone()[0]
+        if last is not None:
+            start = last + 1
     while start < stop:
         if venue == "Bybit":
             symbol = coin + ("USDC" if spot else "PERP")
@@ -95,6 +100,8 @@ def download(db, stream, kind, spots):
                     raise ValueError("wrong funding")
                 batch = [(int(r["fundingRateTimestamp"]), r["fundingRate"]) for r in data]
         else:
+            # Share the IP with ongoing studies. Pace even empty or failed requests.
+            time.sleep(15)
             symbol = spots[stream[:-5]]["symbol"] if spot else coin
             if kind == "bars":
                 rows = read(INFO, dict(type="candleSnapshot", req=dict(coin=symbol, interval="1d",
@@ -119,9 +126,9 @@ def download(db, stream, kind, spots):
             insert(db, kind, stream, batch)
         if venue == "Bybit":
             stop = min(r[0] for r in batch)
+            time.sleep(.25)
         else:
             start = max(r[0] for r in batch) + (DAY if kind == "bars" else 1)
-        time.sleep(.25 if venue == "Bybit" else 1)
 
 
 def fetch(url, limit, ranged=False):
@@ -190,7 +197,12 @@ def collect(db, pulse):
                     jobs.extend([(stream, "files"), (stream+"/spot", "files")])
             else:
                 jobs.append((stream, "funding"))
+    # Finish the paired BTC and ETH audit before the longer secondary imports.
+    sampled = False
     for stream, kind in jobs:
+        if not sampled and unpack(stream)[1] not in ("BTC", "ETH"):
+            sample_depth(db, pulse)
+            sampled = True
         if db.execute("select 1 from completed where stream=? and kind=?", (stream, kind)).fetchone():
             continue
         try:
@@ -207,6 +219,11 @@ def collect(db, pulse):
         except Exception as exc:
             print("source unavailable", stream, kind, type(exc).__name__, flush=True)
         pulse()
+    if not sampled:
+        sample_depth(db, pulse)
+
+
+def sample_depth(db, pulse):
     pending = db.execute("""select f.stream,f.day,f.name from files f left join depth d
         on d.stream=f.stream and d.day=f.day where d.day is null order by f.day desc,f.stream""").fetchall()
     with ThreadPoolExecutor(max_workers=4) as pool:

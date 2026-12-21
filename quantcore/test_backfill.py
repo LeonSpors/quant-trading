@@ -67,6 +67,17 @@ class BackfillTests(unittest.TestCase):
         self.assertNotIn("paper_days",evidence)
 
     @patch("quantcore.backfill.time.sleep")
+    def test_interrupted_funding_resumes_with_pacing(self, sleep):
+        stream = "Hyperliquid/BTC"
+        row = dict(coin="BTC",time=FIRST*DAY,fundingRate=".001")
+        with patch("quantcore.backfill.read",side_effect=[[row],TimeoutError,[]]) as fetch:
+            with self.assertRaises(TimeoutError):
+                download(self.db,stream,"funding",{})
+            download(self.db,stream,"funding",{})
+            self.assertEqual(fetch.call_args.args[1]["startTime"],FIRST*DAY+1)
+            self.assertEqual([x.args for x in sleep.call_args_list],[(15,)]*3)
+
+    @patch("quantcore.backfill.time.sleep")
     def test_pagination(self, sleep):
         pages = [dict(symbol="BTCPERP",list=[[(FIRST+1)*DAY,2,2,2,2]]),
                  dict(symbol="BTCPERP",list=[[FIRST*DAY,1,1,1,1]])]
