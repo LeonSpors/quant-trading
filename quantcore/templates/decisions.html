@@ -76,12 +76,13 @@ Die Validierung zählt nur neue Beobachtungen im Prüfzeitraum.</p>
 <p><strong>Beobachtungen</strong>{% for reason,n in rule.reasons %} · {{ reason }} ({{ n }}){% else %} · Noch keine Daten{% endfor %}</p>
 {% set study = rule.study %}
 {% if study %}
-<h3>Unabhängige Intraday-Prüfung · {{ study.primary }}</h3>
+<h3>Unabhängige Intraday-Prüfung · {{ {'vote':'Trendabstimmung', 'consensus-60':'Wallet-Konsens · 60 Minuten', 'dynamic':'Dynamischer Carry'}.get(study.primary, study.primary) }}</h3>
 <p>Eigene Paper-Ausführung {{ 'aktiv' if study.enabled else 'gesperrt' }} ·
 {{ study.paper.days }} von mindestens {{ study.forward_required }} echten Forward-Tagen · Live gesperrt</p>
-<p>{{ study.archive_days }} historische Tage untersucht, davon {{ study.bad_days }} mit lückenhaften Büchern.
-{{ study.development }} angerechnet · {{ study.prospective }} neue Tage nach Anlauf ·
-{{ study.active }} Tage mit Position oder Ausführung · {{ study.halted }} Tage mit Risikosperre</p>
+<p>Historische Tage untersucht {{ study.archive_days }} · Mit Datenlücken {{ study.bad_days }} ·
+Angerechnet {{ study.development }} · Neue Tage nach Anlauf {{ study.prospective }} ·
+Tage mit Position oder Ausführung {{ study.active }} · Tage mit Risikosperre {{ study.halted }}</p>
+{% if study.development < study.archive_days %}<p>Die Anrechnung endet am letzten vollständig geprüften, zusammenhängenden Abschnitt ohne offene Positionen oder Aufträge.</p>{% endif %}
 {% if rule.key == 'B' %}
 <p>Direkte Signale {{ rule.signal_counts.get('direct',0) }} · Konsens {{ rule.signal_counts.get('consensus',0) }} ·
 Zeitstempel angeglichen {{ rule.signal_counts.get('adjusted',0) }} ·
