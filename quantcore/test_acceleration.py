@@ -10,6 +10,28 @@ def sample(d, parent=None, ok=True):
     return dict(day=d, parent=parent, id=d, verified=ok, results=results)
 
 
+class Clock(unittest.TestCase):
+    def test_limit(self):
+        from .study_review import CAP, INDEPENDENT, schedule, utc
+        self.assertEqual((CAP,INDEPENDENT),(766,329))
+        x = sample(T)
+        rows = [dict(x,id=i,day=T+i,parent=i-1 if i else None) for i in range(770)]
+        rows[765] = sample(T+765,764)
+        rows[765]["results"]["late"]["flat"] = False
+        report = assess({(ACCOUNT,"A"):rows},{})[ACCOUNT+"/A"]
+        self.assertEqual(report["development"],765)
+        self.assertEqual(report["exclusions"]["surplus"],4)
+        plan = schedule(report,T,T+1)
+        self.assertEqual(plan["earliest"],utc(T+331))
+        self.assertIsNone(schedule(report,T,None)["earliest"])
+
+    def test_gap(self):
+        from .study_review import schedule
+        report = assess({}, {(ACCOUNT,"A"):[sample(T),sample(T+2)]})[ACCOUNT+"/A"]
+        self.assertFalse(report["granted"])
+        self.assertTrue(schedule(report,T,T+1)["blocked"])
+
+
 class Storage(unittest.TestCase):
     def test_repair(self):
         import json, tempfile

@@ -1,6 +1,7 @@
 """Private prospective study evaluator. No trading connections or live stage."""
 
 import json
+from datetime import date, timedelta
 import sys
 import time
 from collections import Counter
@@ -25,6 +26,9 @@ SCOPES = [(a,r) for a in ACCOUNTS for r in PRIMARY]
 METHOD = digest(VERSION, PRIMARY, VARIANTS, *[Path(__file__).with_name(f+".py").read_text(encoding="utf-8")
     for f in ("study_warmup","study_observed","study_review","study_series","study_execution","study_trend",
               "study_wallet","study_carry","validation_stats")])
+TARGET = next(c.limit for c in GATES["BACKTEST"] if c.key=="days")
+CAP = TARGET*7//10
+INDEPENDENT = TARGET-CAP
 FORWARD = next(c.limit for c in GATES["FORWARD_VALIDATION"] if c.key=="paper_days")
 
 
@@ -57,7 +61,12 @@ def historical(lab):
 
 
 def eligible(rule,stats):
-    return (stats["stage_reached"]=="PAPER" and approved(stats["evidence"],rule)
+    evidence = stats["evidence"]
+    historical = stats.get("development",0)
+    unseen = stats.get("prospective",0)
+    return (0<=historical<=CAP and unseen>=INDEPENDENT
+            and historical+unseen==evidence.get("days")
+            and stats["stage_reached"]=="PAPER" and approved(evidence,rule)
             and stats["validation"].get("net",0)>0 and stats["validation"]["trades"]>0)
 
 
@@ -81,6 +90,9 @@ def assess(history,observed):
         previous = None
         reasons = issues[key] = Counter()
         for i,row in enumerate(archive):
+            if len(prefix)>=CAP:
+                reasons["surplus"] = len(archive)-i
+                break
             if not previous:
                 if not row["verified"]:
                     reasons["start"] += 1
@@ -107,7 +119,12 @@ def assess(history,observed):
         history_size[key] = len(prefix)
         start = next((i for i,r in enumerate(current) if all(
             r["results"][v]["ready"] for v in (PRIMARY[rule],*STRESS))),len(current))
-        samples[key] = prefix+[extract(rule,r) for r in current[start:]]
+        unseen = [extract(rule,r) for r in current[start:]]
+        for a,b in zip(unseen,unseen[1:]):
+            if b["day"]!=a["day"]+1:
+                b["verified"] = False
+                reasons["interruption"] += 1
+        samples[key] = prefix+unseen
         if any(a["day"]>=b["day"] for a,b in zip(samples[key],samples[key][1:])):
             raise ValueError("duplicate or overlapping study days")
     reports = {}
@@ -219,8 +236,54 @@ def initialize(now):
                 scopes={},paper={},days={},payments={},closes={},reports={})
 
 
-def publish(state,now,screen):
+def utc(day):
+    return (date(1970,1,1)+timedelta(days=day)).strftime("%d.%m.%Y")
+
+
+def schedule(item,today,first):
+    counted = item["evidence"]["days"]
+    independent = counted-item["development"]
+    need = max(0,TARGET-counted,INDEPENDENT-independent)
+    blocked = item["prospective"]!=independent or bool(item["halted"])
+    earliest = None
+    if not blocked and first is not None:
+        earliest = utc(max(today+1,first+need))
+    return dict(target=TARGET,cap=CAP,minimum=INDEPENDENT,verified=counted,
+                unseen=independent,remaining=need,earliest=earliest,blocked=blocked)
+
+
+def earliest_input(state,venue,rule,today,bootstrap,screen,account):
+    if rule=="B":
+        from .study_wallet import edge
+        return today+1 if edge(screen,account,"consensus",60,today+1) is not None else None
+    # Conditional on every future close and settlement arriving on time.
+    width = 182 if rule=="A" else 8
+    first = today+1
+    for s,pair in markets(state,bootstrap,today+1).items():
+        if s.split("/")[0]!=venue:
+            continue
+        days = pair[int(rule=="C")]
+        for d in range(today-1,today-width-1,-1):
+            if d not in days:
+                first = max(first,d+width+1)
+                break
+    return first
+
+
+def progress(now):
+    try:
+        info = load(LAB/"status.json")
+        if not 0<=now-info["stamp"]<120000:
+            return {}
+        return dict(files=info["files"],sources=info["inventory"],pending=info["pending"],rate=info["files_hour"],
+                    retry=info["retry"],eta=utc(info["eta"]//DAY) if info["eta"] else None)
+    except (OSError,ValueError,TypeError,KeyError):
+        return {}
+
+
+def publish(state,now,screen,bootstrap):
     display = {}
+    archive = progress(now)
     for k,item in state["reports"].items():
         p = state["paper"].get(k,{})
         days = p.get("days",[])
@@ -238,7 +301,21 @@ def publish(state,now,screen):
         idx = int(k.endswith("/C"))
         warm = {} if k.endswith("/B") else dict(available=min((x[idx] for x in inputs),default=0),
                                                 required=8 if idx else 182)
-        display[k] = dict(item,warmup=warm,paper=metrics(days),forward_required=FORWARD,
+        today = now//DAY
+        account,rule = k.rsplit("/",1)
+        first = earliest_input(state,account.split("/")[0],rule,today,bootstrap,screen["days"],account)
+        if state["continuous"] and first==today+1 and all(
+                state["scopes"].get(k,{}).get("results",{}).get(v,{}).get("ready")
+                for v in (PRIMARY[rule],*STRESS)):
+            first = today
+        plan = schedule(item,today,first)
+        if archive and account.startswith("Bybit/") and rule in ("A","C") and not plan["blocked"]:
+            days_max = archive["sources"]["trend" if rule=="A" else "paired"]
+            best = min(CAP,days_max-item["exclusions"].get("start",0))
+            if best>item["development"]:
+                plan["ceiling"] = best
+                plan["optimistic"] = utc(max(today+1,first+TARGET-best-plan["unseen"]))
+        display[k] = dict(item,plan=plan,download=archive,warmup=warm,paper=metrics(days),forward_required=FORWARD,
                           wallet=wallet,enabled=p.get("enabled",False))
     counts = Counter()
     for data in screen["days"].values():
@@ -289,7 +366,7 @@ def run():
                 state["evaluated"] = state["cursor"]//DAY
                 state["versions"] = versions
             atomic(path,state)
-            publish(state,now,screen)
+            publish(state,now,screen,bootstrap)
             Path("/tmp/heartbeat").touch()
         except Exception as exc:
             print("review unavailable",type(exc).__name__,flush=True)
