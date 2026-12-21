@@ -37,7 +37,7 @@ def normalized(old, current, equity):
         return {}
     result = {}
     for coin,(qty,notional) in current.items():
-        prev = old.get(coin,(0,0))[0]
+        prev = (old or {}).get(coin,(0,0))[0]
         if qty and math.isfinite(qty) and 0<notional<math.inf:
             result[coin] = [1 if qty>0 else -1, min(1,notional/equity),
                             min(1,abs(qty-prev)/max(abs(prev),abs(qty))) if old is not None else None]
@@ -69,7 +69,8 @@ def sample(root):
                     prior[source] = positions
                     with (root/f"weights-{now//DAY}.jsonl").open("a") as out:
                         out.write(json.dumps([now,source,ratios],allow_nan=False)+"\n")
-                except Exception:
+                except Exception as exc:
+                    print("sample unavailable",type(exc).__name__,flush=True)
                     time.sleep(45)
         except Exception as exc:
             print("cohort unavailable",type(exc).__name__,flush=True)
