@@ -62,13 +62,15 @@ class BoardTests(unittest.TestCase):
         values = dict(days=0,trades=0)
         study = dict(primary="vote",forward_required=90,active=1,halted=0,enabled=False,
                      full=values,paper=values,validation=values,development_tail=values,
-                     comparisons={},planned=112,archive_days=3,bad_days=0,development=1,prospective=0)
+                     plan=dict(target=1095,cap=766,minimum=329,verified=1,remaining=1094,unseen=0),
+                     comparisons={},planned=116,archive_days=3,bad_days=0,development=1,prospective=0)
         rule = dict(name="Trend",key="A",stages={},study=study,gates=[],reasons=[])
         with self.client.application.test_request_context():
             html = board.render_template("decisions.html",accounts=board.ACCOUNTS,
                 account="Bybit/180",rules=[rule],stale=False,updated="UTC",errors=0)
         self.assertIn("0 von mindestens 90 echten Forward-Tagen",html)
         self.assertIn("Trendabstimmung",html)
+        self.assertIn("1 von 1095 geprüften Tagen",html)
 
     def test_unavailable(self):
         with patch.object(board, "authorized", side_effect=OSError("private-marker")):

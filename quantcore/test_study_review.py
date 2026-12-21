@@ -48,9 +48,11 @@ class IndependentTests(unittest.TestCase):
     def test_grants(self):
         state = initialize(T*DAY)
         k = ACCOUNT+"/A"
-        grant = dict(fixture("A"),primary=PRIMARY["A"],granted=True,prospective=400,
+        grant = dict(fixture("A"),primary=PRIMARY["A"],granted=True,prospective=1095,
                      validation=dict(net=.02,trades=8))
         enroll(state,{k:dict(grant,primary="flat")},T)
+        self.assertFalse(state["paper"])
+        enroll(state,{k:dict(grant,development=767,prospective=328)},T)
         self.assertFalse(state["paper"])
         enroll(state,{k:grant},T)
         self.assertEqual(state["paper"][k]["days"],[])

@@ -82,8 +82,21 @@ Die Validierung zählt nur neue Beobachtungen im Prüfzeitraum.</p>
 <p>Historische Tage untersucht {{ study.archive_days }} · Mit Datenlücken {{ study.bad_days }} ·
 Angerechnet {{ study.development }} · Neue Tage nach Anlauf {{ study.prospective }} ·
 Tage mit Position oder Ausführung {{ study.active }} · Tage mit Risikosperre {{ study.halted }}</p>
+{% if study.plan %}
+{% set plan = study.plan %}
+<p><strong>{{ plan.verified }} von {{ plan.target }} geprüften Tagen</strong> · {{ plan.remaining }} fehlen · Archivgrenze {{ plan.cap }} · Unabhängig {{ plan.unseen }} von mindestens {{ plan.minimum }}</p>
+{% if study.enabled %}<p>Paper läuft · Die Forward-Frist zählt nur vollständig geprüfte UTC-Tage.</p>
+{% elif plan.blocked %}<p>Termin gesperrt · Prüflücke oder Risikostopp</p>
+{% elif plan.earliest %}<p>Paper frühestens am {{ plan.earliest }} UTC bei aktueller Archivanrechnung, vollständigen Folgetagen und bestandenen Prüfungen.</p>
+{% else %}<p>Termin offen · Mindestens zehn auswertbare Konsenssignale an mindestens drei Vortagen erforderlich.</p>{% endif %}
+{% if plan.optimistic %}<p>Rechenszenario bei {{ plan.ceiling }} geeigneten Archivtagen · {{ plan.optimistic }} UTC · Datenqualität und offene Positionen können die Anrechnung begrenzen.</p>{% endif %}
+{% if rule.key == 'A' %}{% if study.download %}
+<p>Bybit-Import · {{ study.download.files }} Dateien geladen · {{ study.download.pending }} ausstehend · {{ study.download.rate }} Dateien/h · {{ study.download.retry }} Wiederholungen
+{% if study.download.eta %}· Download voraussichtlich bis {{ study.download.eta }} UTC, Auswertung separat{% endif %}</p>
+{% else %}<p>Importstatus fehlt oder ist veraltet.</p>{% endif %}{% endif %}
+{% endif %}
 {% if study.warmup %}<p>Vorlauf · {{ study.warmup.available }} von {{ study.warmup.required }} vollständigen Vortagen · separat von Prüftagen</p>{% endif %}
-{% if study.exclusions %}<p>{% for key,label in [('start','Unvollständiger Beginn'),('stress','Separater Stresstest'),('missing','Fehlende Folgetage'),('chain','Unterbrochene Kontohistorie'),('quality','Datenprüfung fehlgeschlagen'),('open','Offene Positionen oder Aufträge')] %}{% if study.exclusions.get(key) %}{{ label }} · {{ study.exclusions[key] }} {% endif %}{% endfor %}</p>{% endif %}
+{% if study.exclusions %}<p>{% for key,label in [('surplus','Zusätzliche Diagnosetage'),('interruption','Unterbrechung'),('start','Unvollständiger Beginn'),('stress','Separater Stresstest'),('missing','Fehlende Folgetage'),('chain','Unterbrochene Kontohistorie'),('quality','Datenprüfung fehlgeschlagen'),('open','Offene Positionen oder Aufträge')] %}{% if study.exclusions.get(key) %}{{ label }} · {{ study.exclusions[key] }} {% endif %}{% endfor %}</p>{% endif %}
 {% if study.development < study.archive_days %}<p>Die Anrechnung endet am letzten vollständig geprüften, zusammenhängenden Abschnitt ohne offene Positionen oder Aufträge.</p>{% endif %}
 {% if rule.key == 'B' %}
 <p>Direkte Signale {{ rule.signal_counts.get('direct',0) }} · Konsens {{ rule.signal_counts.get('consensus',0) }} ·
