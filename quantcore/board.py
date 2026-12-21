@@ -1,0 +1,132 @@
+"""Private, read-only decision page. No browser storage or client data API."""
+
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from http.client import HTTPConnection
+from pathlib import Path
+
+from flask import Flask, redirect, render_template, request
+
+from .execution import ACCOUNTS
+from .history import DAY, reader
+from .workload import deployment
+
+COOKIE = "__Host-session"
+LABELS = {
+    "daily history": "Tageshistorie fehlt", "missing leg": "Ein Markt fehlt",
+    "funding gap": "Funding unvollständig", "asynchronous legs": "Kurse zeitversetzt",
+    "history": "Wallet-Historie", "addition or unresolved": "Aufstockung oder unklar",
+    "no position": "Keine Position", "correlation or quorum": "Zu wenige unabhängige Quellen",
+    "cost": "Kosten", "candidate": "Kandidat", "depth": "Markttiefe",
+    "minimum notional": "Mindestwert", "minimum quantity": "Mindestmenge",
+    "observation gap": "Datenlücke", "unmatched size": "Mengenabweichung",
+    "collateral": "Sicherheiten",
+}
+GATES = dict(data_verified="Datenprüfung", causal="Kausalität", days="Tage",
+             trades="Abschlüsse", sharpe="Sharpe", max_drawdown="Drawdown", total_net="Netto")
+
+
+def authorized(token, host):
+    if not token or not re.fullmatch(r"[a-zA-Z0-9_-]{20,200}", token):
+        return False
+    with closing(HTTPConnection("gateway", 8080, timeout=3)) as conn:
+        conn.request("HEAD", "/q.svg", headers={"Host": host, "Cookie": COOKIE + "=" + token})
+        return conn.getresponse().status == 200
+
+
+def streams(db, stamp, count):
+    first, last = db.execute("select min(slot),max(slot) from books").fetchone()
+    if first is None:
+        return None, 0
+    start = max(first, stamp // 10000 - 359)
+    samples, active = db.execute("""select count(*),count(distinct case when slot>=? then stream end)
+        from books where slot between ? and ?""", (stamp // 10000 - 3, start, stamp // 10000)).fetchone()
+    return samples / max(1, count * (stamp // 10000 - start + 1)), active
+
+
+def overview(account, stamp):
+    data = json.loads(Path("/research/summary.json").read_text())
+    with closing(reader("/history/history.sqlite")) as db:
+        coverage, active = streams(db, stamp, 14)
+        orphan = db.execute("select count(*) from entries where signal is null").fetchone()[0]
+        prior = db.execute("select min(n),count(*) from counts where day=?", (stamp // DAY - 1,)).fetchone()
+        complete = prior[0] / 8640 if prior[1] == 14 else None
+        bad, days = db.execute("select sum(cast(residual as real)>=0.01),count(distinct day) from equity").fetchone()
+    with closing(reader("/research/research.sqlite")) as db:
+        spot, fresh = streams(db, stamp, 4)
+    with closing(reader("/ledger/paper.sqlite")) as db:
+        replay = db.execute("select result from reports where account=? order by day desc limit 1",
+                            (account,)).fetchone()
+    rules = []
+    for key in "ABC":
+        rule = data["rules"][key]
+        reasons = data["accounts"][account]["reasons"][key]
+        stages = {}
+        if key == "A" and account.startswith("Bybit/") and data.get("proxy"):
+            stages = data["proxy"]["primary"]
+        rules.append(dict(key=key, name=rule["name"], stages=stages,
+                          gates=[GATES.get(k, "Weitere Prüfung") for k in rule["failed"]],
+                          reasons=sorted(((LABELS.get(k, "Weitere"), v) for k, v in reasons.items()),
+                                         key=lambda pair: -pair[1])))
+    return dict(rules=rules, coverage=coverage, active=active, spot=spot, fresh=fresh,
+                previous=complete, orphan=orphan, errors=bad, days=days,
+                replay=json.loads(replay[0]) if replay else None,
+                stale=not 0 <= stamp - data["stamp"] < 45000 or active != 14 or fresh != 4,
+                updated=datetime.fromtimestamp(data["stamp"] / 1000, timezone.utc).strftime("%d.%m.%Y · %H:%M:%S UTC"))
+
+
+def create_app(host=None):
+    host = host or os.environ["PRIVATE_HOST"]
+    app = Flask(__name__, static_folder=None)
+
+    @app.after_request
+    def headers(response):
+        response.headers.update({
+            "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow",
+            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        })
+        return response
+
+    @app.get("/decisions")
+    def decisions():
+        if request.host != host:
+            return "", 400
+        try:
+            if not authorized(request.cookies.get(COOKIE), host):
+                return redirect("/login", 303)
+            account = request.args.get("account", "Bybit/180")
+            if account not in ACCOUNTS or set(request.args) - {"account"}:
+                return "", 400
+            return render_template("decisions.html", accounts=ACCOUNTS, account=account,
+                                   **overview(account, int(time.time() * 1000)))
+        except Exception:
+            return "Daten derzeit nicht erreichbar.", 503
+
+    return app
+
+
+def manifest(revision, image):
+    obj = deployment("paper-board", "quantcore.board", revision, image, [
+        ("history", "/srv/quant/live/paper-history", "/history", True),
+        ("research", "/srv/quant/live/paper-rules", "/research", True),
+        ("ledger", "/srv/quant/live/paper-sim", "/ledger", True),
+    ])
+    worker = obj["spec"]["template"]["spec"]["containers"][0]
+    worker["command"] = ["gunicorn", "--bind=0.0.0.0:8080", "--threads=3", "quantcore.board:create_app()"]
+    worker["env"] = [dict(name="PRIVATE_HOST", value=os.environ["PRIVATE_HOST"])]
+    worker["readinessProbe"]["exec"]["command"] = [
+        "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8080),2).close()"]
+    service = dict(apiVersion="v1", kind="Service", metadata=obj["metadata"],
+                   spec=dict(selector=dict(app="paper-board"), ports=[dict(port=8080, targetPort=8080)]))
+    return dict(apiVersion="v1", kind="List", items=[obj, service])
+
+
+if __name__ == "__main__":
+    print(json.dumps(manifest(*sys.argv[1:])))

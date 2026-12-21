@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant · Strategieprüfung</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#182a36;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:28px auto 60px}a{color:#145c58;text-decoration:none;font-weight:600}
+header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(28px,5vw,43px);letter-spacing:-.05em;margin:28px 0 4px}h2{font-size:20px;margin:0;letter-spacing:-.025em}
+p{margin:6px 0;color:#455e6e}small,th{font-size:13px;color:#526b79}nav{justify-content:flex-start;margin:22px 0 16px;gap:6px}
+nav a,.tag{padding:7px 12px;border-radius:7px;background:#e1e9ed;font-size:14px}nav a[aria-current]{background:#123d42;color:white}
+section,.stats{background:white;border:1px solid #dce4e8;border-radius:14px;padding:20px;margin:14px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;background:#102f36;color:white}
+.stats small{color:#bbd4db}.stats strong{font-size:24px;display:block;font-weight:550}.warn{color:#8e4613;background:#fff0d9;padding:10px 14px;border-radius:8px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;margin:12px 0}
+th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first-child,td:first-child{text-align:left;padding-left:0}
+.tag{color:#7a4922;background:#f9edda}b{color:#11685c}footer{margin-top:24px;font-size:14px}
+</style>
+{% macro pct(x) -%}{{ ('%.2f'|format(x*100)).replace('.',',') ~ ' %' if x is number else '–' }}{%- endmacro %}
+<main>
+<header><a href="/">← Quant · Übersicht</a><small>{{ updated }}</small></header>
+<h1>Strategieprüfung</h1>
+<p>100 Wallets · Virtuelle Konten · Live-Prüfung gesperrt</p>
+<nav aria-label="Papierkonto">{% for key in accounts %}
+<a href="?account={{ key|urlencode }}" {% if account==key %}aria-current="page"{% endif %}>{{ key.replace('Bybit','Bybit Global').replace('/', ' · ') }} USDC</a>
+{% endfor %}</nav>
+{% if stale %}<p class="warn">Daten fehlen oder sind veraltet. Keine Freigabe.</p>{% endif %}
+<div class="stats">
+<div><small>Perpetuals aktuell</small><strong>{{ active }} / 14</strong>{{ pct(coverage) }} erfasst</div>
+<div><small>Spot aktuell</small><strong>{{ fresh }} / 4</strong>{{ pct(spot) }} erfasst</div>
+<div><small>Vortag · schwächster Perp</small><strong>{{ pct(previous) }}</strong>Ziel ≥ 99 %</div>
+<div><small>Offene Fill-Zuordnungen</small><strong>{{ orphan }}</strong>Historisches Journal</div>
+<div><small>Paper-Replay</small><strong>{{ replay.bps ~ ' bp' if replay else '–' }}</strong>{{ 'Abgleich bestanden' if replay and replay.reconciled else 'Kein bestätigter Abgleich' }}</div>
+</div>
+<p>Abdeckung seit Beobachtungsbeginn, maximal 60 Minuten. Tageswerte verwenden abgeschlossene UTC-Tage.</p>
+{% for rule in rules %}
+<section>
+<div class="line"><h2><b>{{ rule.key }}</b> &nbsp;{{ rule.name }}</h2><span class="tag">Paper gesperrt</span></div>
+<div class="scroll"><table>
+<thead><tr><th>Phase</th><th>Tage</th><th>Brutto</th><th>Netto</th><th>Max. DD</th><th>Sharpe</th><th>Abschlüsse</th></tr></thead>
+<tbody>{% for field,label in [('full','Backtest'),('validation','Validierung'),('paper','Paper'),('live','Live · gesperrt')] %}
+{% set x=rule.stages.get(field,{}) %}
+<tr><td>{{ label }}</td><td>{{ x.get('days','–') }}</td><td>{{ pct(x.get('gross')) }}</td><td>{{ pct(x.get('net')) }}</td><td>{{ pct(x.get('drawdown')) }}</td><td>{{ ('%.2f'|format(x.sharpe)).replace('.',',') if x.sharpe is number else '–' }}</td><td>{{ x.get('trades','–') }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if rule.stages %}<p>Bybit-Modell für beide Kontogrößen · 20 bp je Umsatzseite, ohne Funding, Tiefenprüfung und Rundung. Validierung umfasst die letzten 30 % der Entwicklungsdaten.</p>{% endif %}
+<p><strong>Fehlende oder verfehlte Kriterien</strong> · {{ rule.gates|join(' · ') }}</p>
+<p><strong>Beobachtungen</strong>{% for reason,n in rule.reasons %} · {{ reason }} ({{ n }}){% else %} · Noch keine Daten{% endfor %}</p>
+</section>
+{% endfor %}
+<footer>
+<p>Historische Abrechnung · {{ days }} erfasste Tage · {{ errors if errors is not none else '–' }} Differenzen ab 0,01 USDC</p>
+<p>Ein Strich bedeutet fehlende Evidenz. Keine Monatsprojektion vor 30 vollständigen Tagen. Mindestens 90 Tage Vorwärtsprüfung und manuelle Freigabe erforderlich.</p>
+<a href="/decisions?account={{ account|urlencode }}">Aktualisieren</a>
+</footer></main></html>
