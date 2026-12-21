@@ -43,7 +43,12 @@ th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first
 {% set x=rule.stages.get(field,{}) %}
 <tr><td>{{ label }}</td><td>{{ x.get('days','–') }}</td><td>{{ pct(x.get('gross')) }}</td><td>{{ pct(x.get('net')) }}</td><td>{{ pct(x.get('drawdown')) }}</td><td>{{ ('%.2f'|format(x.sharpe)).replace('.',',') if x.sharpe is number else '–' }}</td><td>{{ x.get('trades','–') }}</td></tr>
 {% endfor %}</tbody></table></div>
+{% if rule.details %}
+<p>Bericht vom {{ rule.details.time }} · {{ rule.details.days }} geprüfte UTC-Tage · Mindestabdeckung {{ pct(rule.details.coverage) }}</p>
+<p>Beobachtete Orderbücher · Letzte 30 % der Entwicklungstage als Validierungsfenster</p>
+{% else %}<p class="warn">Kein aktueller Validierungsbericht verfügbar.</p>
 {% if rule.stages %}<p>Bybit-Modell für beide Kontogrößen · 20 bp je Umsatzseite, ohne Funding, Tiefenprüfung und Rundung. Validierung umfasst die letzten 30 % der Entwicklungsdaten.</p>{% endif %}
+{% endif %}
 {% if rule.eligible %}<p>Automatische Übergabe aktiv. Jede Ausführung unterliegt der Kurs- und Risikoprüfung.</p>
 {% else %}<p><strong>Fehlende oder verfehlte Kriterien</strong> · {{ rule.gates|join(' · ') }}</p>{% endif %}
 <p><strong>Beobachtungen</strong>{% for reason,n in rule.reasons %} · {{ reason }} ({{ n }}){% else %} · Noch keine Daten{% endfor %}</p>

@@ -15,7 +15,7 @@ from flask import Flask, redirect, render_template, request
 
 from .execution import ACCOUNTS
 from .history import DAY, reader
-from .handoff import MOUNT, validations
+from .handoff import DIRECTORY, MOUNT, VERSION, path_for, validations
 from .workload import deployment
 
 COOKIE = "__Host-session"
@@ -30,7 +30,22 @@ LABELS = {
     "collateral": "Sicherheiten",
 }
 GATES = dict(data_verified="Datenprüfung", causal="Kausalität", days="Tage",
-             trades="Abschlüsse", sharpe="Sharpe", max_drawdown="Drawdown", total_net="Netto")
+             trades="Abschlüsse", sharpe="Sharpe", max_drawdown="Drawdown", total_net="Netto",
+             deflated_sharpe_probability="Mehrfachtests", overfit_probability="Überanpassung",
+             neighbours_positive="Nachbarvarianten", sharpe_double_costs="Doppelte Gebühren",
+             sharpe_delayed="Verzögerung", walk_forward_sharpe="Vorwärtsprüfung",
+             positive_years="Positive Jahre", pnl_without_top2="Ohne zwei beste Trades",
+             largest_symbol_share="Konzentration", prob_drawdown_within_limit="Verlustsimulation")
+
+
+def report_for(account, key, stamp):
+    try:
+        report = json.loads(path_for(DIRECTORY, account, key).read_bytes())
+        if (report["account"] == account and report["rule"] == key and report["version"] == VERSION
+                and report["completed"] <= stamp < report["expires"] and not report.get("error")):
+            return report
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
 
 
 def authorized(token, host):
@@ -70,11 +85,23 @@ def overview(account, stamp):
         rule = data["rules"][key]
         reasons = data["accounts"][account]["reasons"][key]
         stages = {}
-        if key == "A" and account.startswith("Bybit/") and data.get("proxy"):
+        report = report_for(account, key, stamp)
+        failed = rule["failed"]
+        details = None
+        if report:
+            stages = {k: report[k] for k in ("full", "validation")}
+            failed = [x["check"] for x in report["reviews"].get(report["stage_reached"], [])
+                      if not x["passed"]]
+            details = dict(days=report["verified_days"], coverage=report["minimum_coverage"],
+                           time=datetime.fromtimestamp(report["completed"]/1000, timezone.utc)
+                           .strftime("%d.%m.%Y %H:%M UTC"))
+        elif key == "A" and account.startswith("Bybit/") and data.get("proxy"):
             stages = data["proxy"]["primary"]
         eligible = (account, key) in grants and key in data["accounts"][account].get("approved", [])
         rules.append(dict(key=key, name=rule["name"], stages=stages, eligible=eligible,
-                          gates=[] if eligible else [GATES.get(k, "Weitere Prüfung") for k in rule["failed"]],
+                          details=details,
+                          gates=[] if eligible else [GATES.get(k, "Weitere Prüfung") for k in failed]
+                          or ["Übergabe ausstehend"],
                           reasons=sorted(((LABELS.get(k, "Weitere"), v) for k, v in reasons.items()),
                                          key=lambda pair: -pair[1])))
     return dict(rules=rules, coverage=coverage, active=active, spot=spot, fresh=fresh,
