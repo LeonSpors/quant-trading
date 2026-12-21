@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "baseline": "cash",
+  "universe": "Bybit Global and Hyperliquid USDC, independent 180 and 500 accounts",
+  "validation": "last 30 percent of released chronological development observations only",
+  "stress": ["double fees", "one extra observation delay"],
+  "execution": "next observed executable book with recorded depth and model taker fees",
+  "variants": [
+    {
+      "id": "A", "name": "Daily trend",
+      "hypothesis": "Slow portfolio adjustment can sustain price moves in BTC and ETH.",
+      "assets": ["BTC", "ETH"], "lookback": 90, "vol_days": 30,
+      "annual_risk": 0.1, "max_weight": 0.2
+    },
+    {
+      "id": "B", "name": "Wallet direction",
+      "hypothesis": "Independent groups may anticipate demand from slower traders.",
+      "roster": 100, "window_ms": 60000, "groups": 2, "overlap": 0.7,
+      "history_days": 7, "min_matches": 5, "max_weight": 0.1,
+      "entry": ["Neu", "Wechsel"], "exit": ["Zu", "Weniger"],
+      "cost": "require positive historical net after two best wins removed and mean gross above round trip costs"
+    },
+    {
+      "id": "C", "name": "Collateralized carry",
+      "hypothesis": "Leveraged long demand can pay hedgers through positive funding and basis.",
+      "assets": ["BTC", "ETH"], "max_weight": 0.2, "margin": 1,
+      "holding_hours": 24, "funding_hours": 24,
+      "exit": "close both legs after 24 hours or protection"
+    }
+  ]
+}
