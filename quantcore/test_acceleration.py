@@ -10,6 +10,24 @@ def sample(d, parent=None, ok=True):
     return dict(day=d, parent=parent, id=d, verified=ok, results=results)
 
 
+class Lanes(unittest.TestCase):
+    def test_limit_and_retry(self):
+        from unittest.mock import Mock
+        from .study_lab import schedule
+        pool = Mock()
+        active, retry = {}, {}
+        queue = [("trend",("a",)),("trend",("b",)),("paired",("c",))]
+        schedule(pool,active,retry,queue,1,1)
+        self.assertFalse(active)
+        schedule(pool,active,retry,queue,1,20*1024**3)
+        self.assertEqual(len(active),2)
+        pool.submit.return_value.done.return_value = True
+        pool.submit.return_value.exception.return_value = ValueError()
+        schedule(pool,active,retry,queue,2,20*1024**3)
+        self.assertEqual(active["trend"][0],("b",))
+        self.assertEqual(len(retry),2)
+
+
 class Credit(unittest.TestCase):
     def report(self, *rows):
         return assess({(ACCOUNT,"A"):list(rows)}, {})[ACCOUNT+"/A"]
