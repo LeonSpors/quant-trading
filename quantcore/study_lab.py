@@ -1,5 +1,7 @@
-"""Private, restartable experiment runner with a single bounded archive reader."""
+"""Private, restartable experiment runner with two bounded archive lanes."""
 
+import shutil
+from concurrent.futures import ThreadPoolExecutor
 import importlib
 import json
 import sys
@@ -10,7 +12,7 @@ from pathlib import Path
 from .backfill import END
 from .development_sources import atomic
 from .history import reader
-from .intraday import CRASH, pack, read_pack
+from .intraday import pack
 from .workload import deployment
 
 ROOT = Path("/data")
@@ -22,12 +24,30 @@ def jobs(root, cache):
     with closing(reader(cache)) as db:
         rows = db.execute("""select stream,day,name from files where day>=? and day<?
                            order by day,stream""",(19506,END)).fetchall()
-    # Stress date, then the joint spot window, then earlier trend dates.
+    yield from pending(root, rows)
+
+
+def pending(root, rows):
     paired = min(d for s,d,_ in rows if s.endswith("/spot"))
-    for s,d,n in sorted(rows,key=lambda x:(0 if x[1]==CRASH else 1 if x[1]>=paired else 2,x[1],x[0])):
+    for s,d,n in rows:
         path = root/(str(d)+"-"+n.split("_")[1]+".json")
         if not path.exists():
-            yield s,d,n
+            yield ("paired" if d>=paired else "trend"), (s,d,n)
+
+
+def schedule(pool, active, retry, queue, now, free):
+    for lane,(job,future) in list(active.items()):
+        if future.done():
+            del active[lane]
+            if future.exception() is not None:
+                retry[job] = now+21600
+            else:
+                retry.pop(job,None)
+    if free < 17*1024**3:
+        return
+    for lane,job in queue:
+        if lane not in active and retry.get(job,0)<=now:
+            active[lane] = (job,pool.submit(pack,ROOT,*job))
 
 
 def summary(root):
@@ -38,31 +58,42 @@ def summary(root):
                 complete=sum(r["slots"]>=8554 for r in rows))
 
 
+def download_loop():
+    retry, active = {}, {}
+    pool = ThreadPoolExecutor(max_workers=2)
+    while True:
+        try:
+            stats = summary(ROOT)
+            queue = list(jobs(ROOT,ARCHIVE))
+            free = shutil.disk_usage(ROOT).free
+            now = time.time()
+            schedule(pool,active,retry,queue,now,free)
+            times = sorted(p.stat().st_mtime for p in ROOT.glob("[0-9]*-*.json"))[-31:]
+            rate = (len(times)-1)*3600/max(1,times[-1]-times[0]) if len(times)>5 else 0
+            stats.update(stamp=int(now*1000),retry=len(retry),pending=len(queue),
+                         workers=len(active),free_gib=free//1024**3,files_hour=round(rate,1),
+                         eta=int(1000*(now+3600*len(queue)/rate)) if rate and active and not retry else None)
+            atomic(ROOT/"status.json",stats)
+            time.sleep(5 if queue else 30)
+        except Exception as exc:
+            print("download unavailable",type(exc).__name__,flush=True)
+            time.sleep(30)
+
+
 def run():
     from threading import Thread
     from .study_wallet import sample
     Thread(target=sample,args=(ROOT,),daemon=True).start()
-    retry = {}
+    Thread(target=download_loop,daemon=True).start()
     while True:
         try:
-            stats = summary(ROOT)
-            stats.update(stamp=int(time.time()*1000), retry=len(retry))
-            atomic(ROOT/"status.json",stats)
             for module in MODULES:
                 try:
                     importlib.import_module("quantcore."+module).run(ROOT)
                 except Exception as exc:
                     print(module,"unavailable",type(exc).__name__,flush=True)
             Path("/tmp/heartbeat").touch()
-            job = next((x for x in jobs(ROOT,ARCHIVE) if retry.get(x,0)<=time.time()),None)
-            if job:
-                try:
-                    pack(ROOT,*job)
-                    retry.pop(job,None)
-                except Exception as exc:
-                    retry[job] = time.time()+21600
-                    print("archive unavailable",type(exc).__name__,flush=True)
-            time.sleep(3 if job else 30)
+            time.sleep(5)
         except Exception as exc:
             print("study unavailable",type(exc).__name__,flush=True)
             time.sleep(30)
