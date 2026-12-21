@@ -226,11 +226,14 @@ def publish(state,now,screen):
         days = p.get("days",[])
         wallet = {}
         if k.endswith("/B"):
-            for name in VARIANTS["B"][:6]:
+            for name in VARIANTS["B"][:-len(STRESS)]:
                 key = k[:-1]+name
                 rows = [r["outcomes"][key] for r in screen["days"].values() if key in r["outcomes"]]
                 n = sum(r["n"] for r in rows)
-                wallet[name] = dict(n=n,net=sum(r["net"] for r in rows)/n if n else None)
+                details = Counter()
+                for r in screen["days"].values():
+                    details.update(r.get("checks",{}).get(key,{}))
+                wallet[name] = dict(checks=dict(details),n=n,net=sum(r["net"] for r in rows)/n if n else None)
         inputs = [x for s,x in state.get("warmup",{}).items() if s.split("/")[0]==k.split("/")[0]]
         idx = int(k.endswith("/C"))
         warm = {} if k.endswith("/B") else dict(available=min((x[idx] for x in inputs),default=0),
@@ -240,6 +243,12 @@ def publish(state,now,screen):
     counts = Counter()
     for data in screen["days"].values():
         counts.update(data["counts"])
+    transitions = LAB/"public-transitions.json"
+    if transitions.exists():
+        observed = load(transitions)
+        counts["public_sources"] = len(observed)
+        counts["transitions"] = sum(sum(v["counts"].get(name,0) for name in
+            ("entry","exit","flip","increase","reduce")) for v in observed.values())
     (ROOT/"display").mkdir(exist_ok=True)
     atomic(ROOT/"display"/"summary.json",dict(stamp=now,method=METHOD,accounts=display,signals=dict(counts),
                                     registered=state["registered"], cut=state["cursor"]))

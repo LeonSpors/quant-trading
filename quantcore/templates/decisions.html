@@ -91,7 +91,11 @@ Zeitstempel angeglichen {{ rule.signal_counts.get('adjusted',0) }} ·
 Fehlende Größenmessungen {{ rule.signal_counts.get('missing_weight',0) }}</p>
 <details><summary>Richtung nach Kosten je Signal</summary>
 <p>Nur beidseitig ausführbare Beobachtungen. Die Zeitfenster können sich überschneiden.</p>
-{% for name,x in study.wallet.items() %}<p>{{ name }} · {{ x.n }} Messungen · Mittel {{ pct(x.net) }}</p>{% endfor %}
+{% if study.wallet %}<p>Öffentliche Rekonstruktion · {{ rule.signal_counts.get("public_sources",0) }} von 100 Quellen · {{ rule.signal_counts.get("transitions",0) }} Positionsänderungen · unvollständig, ohne Anrechnung. sized-60 prüft 15 % Positionsbudget.</p>{% endif %}
+{% for name,x in study.wallet.items() %}<p>{{ name }} · {{ x.n }} Messungen · Mittel {{ pct(x.net) }}
+{% if x.checks %}· Signale {{ x.checks.signals }} · Mindestgröße verfehlt {{ x.checks.get("minimum quantity",0)+x.checks.get("minimum notional",0) }} · fehlender Kurs {{ x.checks.get("entry",0)+x.checks.get("exit",0) }}
+{% if x.checks.executed %}· gemessene Wartezeit Ø {{ (x.checks.lag_ms/x.checks.executed)|round }} ms{% endif %}
+{% if x.checks.simulated_5s %}· Simulation +5 s · Δ netto {{ pct(x.checks.delta_net/x.checks.simulated_5s) }}{% endif %}{% endif %}</p>{% endfor %}
 </details>
 {% endif %}
 <div class="scroll"><table>

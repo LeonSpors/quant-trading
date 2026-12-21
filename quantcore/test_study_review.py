@@ -74,4 +74,4 @@ class IndependentTests(unittest.TestCase):
         for data,expected in [({},0),(rows,1)]:
             out = consume(ACCOUNT,"B",T,{},ticks,{},data)
             self.assertEqual(out["results"]["consensus-60"]["fills"],expected)
-        self.assertEqual(sum(map(len,VARIANTS.values()))*4,112)
+        self.assertEqual(sum(map(len,VARIANTS.values()))*4,116)
