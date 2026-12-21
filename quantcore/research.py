@@ -92,19 +92,23 @@ def log(db, account, rule, signal, stamp, reason, target=None, occupied=0):
 def groups_at(history, stamp):
     cutoff = stamp // DAY * DAY
     return clusters(history.execute("""select source,coin,side,event from signals
-        where known>=? and known<? and event<? and kind in ('Neu','Wechsel')""",
+        where known>=? and known<? and confirmed<? and event<=receipt and receipt<=confirmed
+        and kind in ('Neu','Wechsel')""",
         (cutoff - B["history_days"] * DAY, cutoff, cutoff)))
 
 
 def wallets(db, history, stamp, groups, screens):
     row = db.execute("select value from progress where id='B'").fetchone()
     last = row[0] if row else history.execute("select coalesce(max(rowid),0) from signals").fetchone()[0]
-    rows = history.execute("""select rowid,id,source,coin,kind,side,confirmed,known from signals
-        where rowid>? and known<=? order by rowid limit 2000""", (last, stamp)).fetchall()
-    for last, signal, source, coin, kind, side, confirmed, known in rows:
+    rows = history.execute("""select rowid,id,source,coin,kind,side,confirmed,max(known,confirmed)
+        from signals where rowid>? order by rowid limit 2000""", (last,)).fetchall()
+    for seq, signal, source, coin, kind, side, confirmed, known in rows:
+        if known > stamp:
+            break
+        last = seq
         event = dict(source=source, coin=coin, kind=kind, side=side, confirmed=confirmed, known=known)
         votes = [dict(zip(("source","coin","kind","side","confirmed","known"), x))
-                 for x in history.execute("""select source,coin,kind,side,confirmed,known from signals
+                 for x in history.execute("""select source,coin,kind,side,confirmed,max(known,confirmed) from signals
                    where known between ? and ? and rowid<=? and coin=?""",
                    (confirmed - B["window_ms"], known, last, coin))]
         for account, capital in ACCOUNTS.items():
@@ -112,7 +116,7 @@ def wallets(db, history, stamp, groups, screens):
             edge = cost = None
             if source in eligible and known // DAY == stamp // DAY and stamp - confirmed <= 15000:
                 stream = account.split("/")[0] + "/" + coin
-                book = quote(history, stream, stamp - 15000, stamp)
+                book = quote(history, stream, stamp - 4000, stamp)
                 if book:
                     bids, asks = book["levels"]
                     spread = 2 * (float(asks[0][0]) - float(bids[0][0])) / (
@@ -138,20 +142,34 @@ def selection(history, stamp):
     return result
 
 
+def paired_book(history, stream, t, receipt):
+    """Only sample the matching interval. Execution still uses first post-confirmation depth."""
+    book = quote(history, stream, max(receipt - 4000, t - 4000), receipt)
+    if book and abs(book["time"] - t) < 4000:
+        return book
+
+
 def markets(db, history, stamp, specs):
     for stream, spec in specs.items():
         key = stream + "/spot"
         try:
             t, receipt, depth = spot(stream, spec)
         except Exception:
+            with db:
+                for account in ACCOUNTS:
+                    if stream.startswith(account.split("/")[0] + "/"):
+                        log(db, account, "C", digest(stream, stamp), stamp, "missing leg")
             continue
         with db:
             db.execute("insert or ignore into rules values(?,?,?)", (key, stamp, json.dumps(spec)))
             if not record(db, key, t, receipt, depth):
+                for account in ACCOUNTS:
+                    if stream.startswith(account.split("/")[0] + "/"):
+                        log(db, account, "C", digest(stream, stamp), receipt, "missing leg")
                 continue
             db.execute("delete from books where slot<?", ((stamp - 35 * DAY) // 10000,))
             db.execute("delete from rules where known<?", (stamp - 35 * DAY,))
-            perp = quote(history, stream, receipt - 15000, receipt)
+            perp = paired_book(history, stream, t, receipt)
             cash = quote(db, key, t - 1, receipt)
             day = receipt // DAY
             rates = [x[0] for x in history.execute("""select rate from payments
@@ -211,7 +229,8 @@ def main():
             refresh = stamp // 3600000
         with db:
             wallets(db, history, stamp, groups, screens)
-        if stamp // 10000 != slot:
+        # Allow the collector to commit the current slot before the spot requests.
+        if stamp // 10000 != slot and 1250 <= stamp % 10000 < 3300:
             slot = stamp // 10000
             markets(db, history, stamp, specs)
             publish(db, history, proxy, screens, stamp)

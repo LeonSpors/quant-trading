@@ -1,13 +1,40 @@
+import json
 import unittest
 from decimal import Decimal as D
 
 from .diagnostic import returns, summary
-from .history import DAY
+from .collector import record, setup
+from .history import DAY, archive, ingest
 from .primary import carry, clusters, pair_result, trend, wallet
-from .research import gate, init
+from .research import gate, init, paired_book, wallets
+from .execution import ACCOUNTS
 
 
 class PrimaryTests(unittest.TestCase):
+    def test_alignment(self):
+        source = archive(":memory:")
+        self.addCleanup(source.close)
+        setup(source)
+        stream = "Bybit/BTC"
+        source.execute("insert into rules values(?,?,?)", (stream, 1, json.dumps({})))
+        for stamp in (10001, 20001):
+            record(source, stream, stamp, stamp + 1, [[["9","1"]],[["11","1"]]])
+        self.assertEqual(paired_book(source, stream, 21300, 21400)["time"], 20001)
+        self.assertIsNone(paired_book(source, stream, 26000, 26001))
+
+    def test_late_confirmation(self):
+        source = archive(":memory:")
+        db = init(":memory:")
+        self.addCleanup(source.close)
+        self.addCleanup(db.close)
+        screens = {k: {} for k in ACCOUNTS}
+        wallets(db, source, 1, {}, screens)
+        ingest(source, 1, 100, dict(signal=dict(alias="a", coin="BTC", direction=1,
+               kind="Neu", stamp=80, seen=90, checked=126)))
+        for stamp, count in [(100, 0), (125, 0), (126, 4), (127, 4)]:
+            wallets(db, source, stamp, {}, screens)
+            self.assertEqual(db.execute("select count(*) from decisions").fetchone()[0], count)
+
     def test_calendar(self):
         prices = {i: 100 + i for i in range(91)}
         self.assertEqual(trend(prices, 91 * DAY), .2)
