@@ -82,6 +82,7 @@ Die Validierung zählt nur neue Beobachtungen im Prüfzeitraum.</p>
 <p>Historische Tage untersucht {{ study.archive_days }} · Mit Datenlücken {{ study.bad_days }} ·
 Angerechnet {{ study.development }} · Neue Tage nach Anlauf {{ study.prospective }} ·
 Tage mit Position oder Ausführung {{ study.active }} · Tage mit Risikosperre {{ study.halted }}</p>
+{% if study.warmup %}<p>Vorlauf · {{ study.warmup.available }} von {{ study.warmup.required }} vollständigen Vortagen · separat von Prüftagen</p>{% endif %}
 {% if study.exclusions %}<p>{% for key,label in [('start','Unvollständiger Beginn'),('stress','Separater Stresstest'),('missing','Fehlende Folgetage'),('chain','Unterbrochene Kontohistorie'),('quality','Datenprüfung fehlgeschlagen'),('open','Offene Positionen oder Aufträge')] %}{% if study.exclusions.get(key) %}{{ label }} · {{ study.exclusions[key] }} {% endif %}{% endfor %}</p>{% endif %}
 {% if study.development < study.archive_days %}<p>Die Anrechnung endet am letzten vollständig geprüften, zusammenhängenden Abschnitt ohne offene Positionen oder Aufträge.</p>{% endif %}
 {% if rule.key == 'B' %}

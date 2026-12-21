@@ -17,7 +17,7 @@ from .workload import deployment
 
 ROOT = Path("/data")
 ARCHIVE = Path("/archive/public.sqlite")
-MODULES = ("study_trend","study_carry","study_wallet")
+MODULES = ("study_warmup","study_trend","study_carry","study_wallet")
 
 
 def jobs(root, cache):
