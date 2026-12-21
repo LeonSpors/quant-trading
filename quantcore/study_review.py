@@ -11,6 +11,7 @@ from p28.feeds import HOUR
 from .development_sources import atomic
 from .execution import ACCOUNTS
 from .handoff import approved, VERSION
+from .intraday import CRASH
 from .history import DAY, digest, reader
 from .lifecycle import GATES
 from .study_observed import PRIMARY, VARIANTS, STRESS, streams, events, consume
@@ -62,7 +63,7 @@ def eligible(rule,stats):
 def assess(history,observed):
     # Exposed, discontinuous archive segments are independent development comparisons.
     # Only a complete, flat chronological prefix may precede the prospective account.
-    samples,history_size,comparisons = {},{},{}
+    samples,history_size,comparisons,issues = {},{},{},{}
     trials = trial_population({})
     for account,rule in SCOPES:
         key = account,rule
@@ -76,15 +77,31 @@ def assess(history,observed):
                                         halted=sum(x["halted"] for x in path))
         prefix = []
         last_flat = 0
+        previous = None
+        reasons = issues[key] = Counter()
         for i,row in enumerate(archive):
-            if (i and (row["day"]!=archive[i-1]["day"]+1 or row["parent"]!=archive[i-1]["id"])):
+            if not previous:
+                if not row["verified"]:
+                    reasons["start"] += 1
+                    continue
+                if row["day"] == CRASH and (i+1 == len(archive) or archive[i+1]["day"] != CRASH+1):
+                    reasons["stress"] += 1
+                    continue
+            elif row["day"] != previous["day"]+1:
+                reasons["missing"] += row["day"]-previous["day"]-1
+                break
+            if row["parent"] != (previous["id"] if previous else None):
+                reasons["chain"] += 1
                 break
             item = extract(rule,row)
             if not item["verified"]:
+                reasons["quality"] += 1
                 break
+            previous = row
             prefix.append(item)
             if all(item[v]["flat"] for v in SCENARIOS):
                 last_flat = len(prefix)
+        reasons["open"] = len(prefix)-last_flat
         prefix = prefix[:last_flat]
         history_size[key] = len(prefix)
         start = next((i for i,r in enumerate(current) if all(
@@ -98,7 +115,7 @@ def assess(history,observed):
         stats = evaluate(rule,samples[key],trials,history_size[key])
         selected = [item["base"] for item in samples[key]]
         historical_rows = history.get(key,[])
-        stats.update(primary=PRIMARY[rule],development=history_size[key],
+        stats.update(exclusions=dict(issues[key]),primary=PRIMARY[rule],development=history_size[key],
                      archive_days=len(historical_rows),bad_days=sum(not x["verified"] for x in historical_rows),
                      prospective=len(samples[key])-history_size[key], comparisons=comparisons[key],
                      active=sum(x["active"] for x in selected), halted=sum(x["halted"] for x in selected),

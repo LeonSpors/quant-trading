@@ -85,6 +85,8 @@ def process(root, rule, variants, module, replay):
     changed = 0
     for d,parts in sorted(files.items()):
         prior = days.get(str(d-1))
+        if prior and prior["coverage"] < .99:
+            prior = None
         identity = digest(spec["method"],prior["id"] if prior else None,d,
                           sorted((s,v[0]) for s,v in parts.items()))
         if days.get(str(d),{}).get("id")==identity:
