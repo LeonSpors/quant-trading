@@ -10,6 +10,50 @@ def sample(d, parent=None, ok=True):
     return dict(day=d, parent=parent, id=d, verified=ok, results=results)
 
 
+class Storage(unittest.TestCase):
+    def test_repair(self):
+        import json, tempfile
+        from pathlib import Path
+        from .study_storage import validate,checksum
+        with tempfile.TemporaryDirectory() as d:
+            meta = Path(d)/"day.json"
+            raw = meta.with_suffix(".gz")
+            raw.write_bytes(b"checked")
+            meta.write_text(json.dumps(dict(sha=checksum(raw))))
+            self.assertTrue(validate(meta))
+            raw.write_bytes(b"bad")
+            self.assertFalse(validate(meta))
+            self.assertFalse(meta.exists())
+            self.assertTrue(raw.exists())
+
+    def test_export(self):
+        import tempfile, sqlite3, gzip
+        from unittest.mock import patch
+        from pathlib import Path
+        from .study_storage import export, WALLET, DAY, checksum
+        from .collector import setup, record
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)/"fixture.db"
+            db = sqlite3.connect(src)
+            setup(db)
+            t = WALLET*DAY
+            record(db,"Bybit/BTC",t,t+1,[[["99","1"]],[["100","1"]]])
+            db.commit()
+            db.close()
+            path = Path(d)/"hour.gz"
+            with patch("time.time_ns",return_value=(t+DAY)*1000000):
+                result = export(path,WALLET*24,[src])
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["sha"],checksum(path))
+            with gzip.open(path) as f:
+                self.assertEqual(len(f.readlines()),1)
+
+    def test_seal(self):
+        from .study_storage import export, WALLET
+        with self.assertRaises(ValueError):
+            export(None,WALLET*24-1,[])
+
+
 class Feasibility(unittest.TestCase):
     def test_partial(self):
         from .study_wallet import reconstruct

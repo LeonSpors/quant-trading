@@ -13,6 +13,7 @@ from .backfill import END
 from .development_sources import atomic
 from .history import reader
 from .intraday import pack
+from .study_storage import maintain, inventory, validate
 from .workload import deployment
 
 ROOT = Path("/data")
@@ -52,7 +53,16 @@ def schedule(pool, active, retry, queue, now, free):
 
 def summary(root):
     files = sorted(root.glob("[0-9]*-*.json"))
-    rows = [json.loads(p.read_bytes()) for p in files]
+    rows = []
+    for path in files:
+        try:
+            item = json.loads(path.read_bytes())
+            if not isinstance(item,dict) or not all(type(item.get(k)) is int for k in ("slots","triggers")):
+                raise ValueError("metadata")
+            rows.append(item)
+        except (ValueError, FileNotFoundError):
+            if path.exists():
+                path.rename(path.with_suffix(".invalid-"+str(time.time_ns())))
     return dict(files=len(rows), slots=sum(r["slots"] for r in rows),
                 triggers=sum(r["triggers"] for r in rows),
                 complete=sum(r["slots"]>=8554 for r in rows))
@@ -60,10 +70,16 @@ def summary(root):
 
 def download_loop():
     retry, active = {}, {}
+    cursor = repaired = 0
     pool = ThreadPoolExecutor(max_workers=2)
     while True:
         try:
+            tapes = sorted(ROOT.glob("[0-9]*-*.json"))
+            for _ in range(min(8,len(tapes))):
+                repaired += int(not validate(tapes[cursor%len(tapes)]))
+                cursor += 1
             stats = summary(ROOT)
+            stats.update(repairs=repaired,inventory=inventory(ARCHIVE))
             queue = list(jobs(ROOT,ARCHIVE))
             free = shutil.disk_usage(ROOT).free
             now = time.time()
@@ -84,6 +100,7 @@ def run():
     from threading import Thread
     from .study_wallet import sample
     Thread(target=sample,args=(ROOT,),daemon=True).start()
+    Thread(target=maintain,args=(ROOT,),daemon=True).start()
     Thread(target=download_loop,daemon=True).start()
     while True:
         try:
