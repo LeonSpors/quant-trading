@@ -53,16 +53,16 @@ def size(engine, s, price, weight, step, minimum, band):
     return qty
 
 
-def replay(account, day, markets, ticks, states):
-    runs = {v:Engine(account,"A",states.get(v)) for v in VARIANTS}
-    starts = {v:begin(e) for v,e in runs.items()}
+def replay(account, day, markets, ticks, states, variants=VARIANTS):
+    runs = {v:Engine(account,"A",states.get(v)) for v in variants}
+    starts = {v:begin(e,day) for v,e in runs.items()}
     for v,e in runs.items():
         if v=="pause":
             resume(e,day)
     weights = {(s,v):target(markets[s][0],day,v) for s in markets
                if s.startswith(account.split("/")[0]+"/") and not s.endswith("/spot")
-               and s.split("/")[-1] in ASSETS for v in VARIANTS}
-    decided = set()
+               and s.split("/")[-1] in ASSETS for v in variants}
+    decided = set(next(iter(starts.values())).get("decided",[]))
     for t,kind,s,x in ticks:
         b = historical_book(s,t,x) if kind==2 else None
         for v,e in runs.items():
@@ -71,7 +71,7 @@ def replay(account, day, markets, ticks, states):
                 continue
             if kind==0:
                 if pos:
-                    price = markets[s][0][day][0] if t%DAY==0 else pos["mark"]
+                    price = markets[s][0][day][0] if t%DAY==0 and day in markets[s][0] else pos["mark"]
                     e.funding(s,t,t,x,price)
             elif kind==1:
                 if pos:
@@ -106,6 +106,7 @@ def replay(account, day, markets, ticks, states):
             decided.add(s)
     result = {}
     for v,e in runs.items():
+        starts[v]["decided"] = sorted(decided)
         result[v] = finish(e,starts[v])
         result[v]["ready"] = all(weights.get((s,v)) is not None for s in decided) and len(decided)==2
     return dict(results=result,states={v:e.data for v,e in runs.items()})

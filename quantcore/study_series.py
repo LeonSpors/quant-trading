@@ -48,11 +48,15 @@ def events(parts, day, markets):
     return sorted(ticks,key=lambda x:x[:3]), coverage
 
 
-def begin(engine):
+def begin(engine, day=None):
+    if day is not None and engine.data.get("utc")==day:
+        return engine.data["opening"]
     s = engine.s
     engine.data.update(closed=[],gaps=0,fills=0,rejected={})
-    return dict(equity=float(s["equity"]),fees=float(s["fees"]),funding=float(s["funding"]),
-                spread=float(s["spread"]),active=bool(engine.positions),worst=0)
+    opening = dict(equity=float(s["equity"]),fees=float(s["fees"]),funding=float(s["funding"]),
+                   spread=float(s["spread"]),active=bool(engine.positions),worst=0)
+    engine.data.update(utc=day,opening=opening)
+    return opening
 
 
 def finish(e, start):

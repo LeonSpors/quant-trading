@@ -70,6 +70,12 @@ def streams(db, stamp, count):
 def overview(account, stamp):
     data = json.loads(Path("/research/summary.json").read_text())
     try:
+        studies = json.loads(Path("/studies/summary.json").read_bytes())
+        if not (0 <= stamp-studies["stamp"] < 90000 and 0 <= stamp-studies["cut"] < 90000):
+            studies = {}
+    except (OSError,ValueError,TypeError,KeyError):
+        studies = {}
+    try:
         archive = json.loads(Path("/archive/summary.json").read_bytes())
         if not 0 <= stamp-archive["stamp"] < 4500000:
             archive = {}
@@ -116,6 +122,8 @@ def overview(account, stamp):
         wallet = archive.get("wallet",{}).get("accounts",{}).get(account) if key == "B" else None
         rules.append(dict(key=key, name=rule["name"], stages=stages, eligible=eligible,
                           diagnostic=diagnostic, wallet=wallet,
+                          study=studies.get("accounts",{}).get(account+"/"+key),
+                          signal_counts=studies.get("signals",{}),
                           details=details,
                           gates=[] if eligible else [GATES.get(k, "Weitere Prüfung") for k in failed]
                           or ["Übergabe ausstehend"],
@@ -161,6 +169,7 @@ def create_app(host=None):
 
 def manifest(revision, image):
     obj = deployment("paper-board", "quantcore.board", revision, image, [
+        ("studies", "/srv/quant/live/study-review/display", "/studies", True),
         ("archive", "/srv/quant/live/market-archive", "/archive", True),
         MOUNT,
         ("history", "/srv/quant/live/paper-history", "/history", True),

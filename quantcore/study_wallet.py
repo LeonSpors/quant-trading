@@ -88,18 +88,20 @@ def weights(root,day):
                     continue
 
 
-def candidates(db,day,samples,stats):
-    start = day*DAY
+def candidates(db,day,samples,stats,lo=None,hi=None):
+    start = day*DAY if lo is None else lo
+    end = (day+1)*DAY if hi is None else hi
+    cutoff = day*DAY
     groups = clusters(db.execute("""select source,coin,side,event from signals
         where known>=? and known<? and confirmed<? and event<=receipt and receipt<=confirmed
-        and kind in ('Neu','Wechsel')""",(start-B["history_days"]*DAY,start,start)))
+        and kind in ('Neu','Wechsel')""",(cutoff-B["history_days"]*DAY,cutoff,cutoff)))
     snapshots = deque(sorted(samples))
     recent = {}
     votes = defaultdict(dict)
     seen = set()
     rows = db.execute("""select id,source,coin,kind,side,event,receipt,confirmed,known
           from signals where known>=? and known<? order by max(known,confirmed),rowid""",
-          (start-WINDOW,start+DAY))
+          (start-WINDOW-15000,end))
     for uid,source,coin,kind,side,event,receipt,confirmed,known in rows:
         if uid in seen:
             stats["duplicates"]+=1
@@ -109,7 +111,7 @@ def candidates(db,day,samples,stats):
             stats["invalid"]+=1
             continue
         t = max(known,confirmed)
-        if not start-WINDOW<=t<start+DAY:
+        if not start-WINDOW<=t<end:
             continue
         if t>=start:
             stats["events"]+=1

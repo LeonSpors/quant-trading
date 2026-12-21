@@ -124,7 +124,8 @@ class Pair(Engine):
             risk(self.s,t,self.capital)
             age = t-pos["opened"]
             if (age>=TERMS[v]*DAY or mid(perp)*D(pos["qty"])>D(self.s["equity"])/2
-                    or (v=="dynamic" and age>=DAY and (estimate is None or estimate<=0))):
+                    or (v in ("dynamic","near","far","late","double") and age>=DAY
+                        and (estimate is None or estimate<=0))):
                 pos.setdefault("stop",t)
             if "stop" not in pos:
                 return
@@ -166,21 +167,23 @@ class Pair(Engine):
         risk(self.s,t,self.capital)
 
 
-def replay(account,day,markets,ticks,states):
-    runs = {v:Pair(account,"C",states.get(v)) for v in VARIANTS}
-    starts = {v:begin(e) for v,e in runs.items()}
+def replay(account,day,markets,ticks,states,variants=VARIANTS):
+    runs = {v:Pair(account,"C",states.get(v)) for v in variants}
+    starts = {v:begin(e,day) for v,e in runs.items()}
     forecasts = {}
     for coin in ASSETS:
         s = account.split("/")[0]+"/"+coin
         for v,e in runs.items():
-            f = forecast(markets[s][1],day,v)
+            estimates = starts[v].setdefault("estimates",{})
+            new = s not in estimates
+            f = estimates.setdefault(s,forecast(markets[s][1],day,v))
             forecasts[v,s] = f
-            if e.key(s) not in e.positions:
+            if new and e.key(s) not in e.positions:
                 if not f or f<0:
                     e.reject("funding gap" if f is None else "unstable funding")
                 else:
                     e.data["pending"][s] = [day*DAY,f*TERMS[v]]
-    books = {}
+    books = next(iter(starts.values())).setdefault("books",{})
     for t,kind,s,x in ticks:
         if kind==0:
             for e in runs.values():
