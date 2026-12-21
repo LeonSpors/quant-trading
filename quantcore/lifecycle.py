@@ -14,6 +14,8 @@ counts, never lower the evidence.
 from __future__ import annotations
 
 import operator
+import json
+from pathlib import Path
 from dataclasses import dataclass
 
 STAGES = (
@@ -100,21 +102,35 @@ PAUSE_TRIGGERS = dict(
 )
 
 
-def review(stage: str, evidence: dict) -> list[dict]:
+HISTORY_PLAN = json.loads(Path(__file__).with_name("history_plan.json").read_text())
+
+
+def checks(stage, rule=None):
+    if stage != "VALIDATION" or rule not in ("A", "C"):
+        return GATES[stage]
+    spec = HISTORY_PLAN["concentration"][rule]
+    return tuple(Check(c.key, c.op, spec["limit"], c.why)
+                 if c.key == "largest_symbol_share" else c for c in GATES[stage]) + (
+        Check("two_profitable_markets", "==", True, "BTC and ETH both positive after costs"),
+        Check("min_market_closures", ">=", spec["min_closures_each"], "Closed trades on each asset"),
+    )
+
+
+def review(stage: str, evidence: dict, rule=None) -> list[dict]:
     """Evaluate every check of a stage. Missing evidence fails."""
     rows = []
-    for check in GATES[stage]:
+    for check in checks(stage, rule):
         value = evidence.get(check.key)
         passed = value is not None and bool(OPS[check.op](value, check.limit))
         rows.append(dict(check=check.key, value=value, rule=f"{check.op} {check.limit}", passed=passed, why=check.why))
     return rows
 
 
-def advance(stage: str, evidence: dict) -> str:
+def advance(stage: str, evidence: dict, rule=None) -> str:
     """Next stage if every check passes, otherwise the same stage."""
     if stage not in GATES:
         raise PermissionError(f"{stage} can only change by a recorded human decision")
-    if not all(row["passed"] for row in review(stage, evidence)):
+    if not all(row["passed"] for row in review(stage, evidence, rule)):
         return stage
     following = STAGES[STAGES.index(stage) + 1]
     if STAGES.index(following) > STAGES.index(LAST_AUTOMATIC):

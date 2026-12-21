@@ -5,6 +5,7 @@ import json
 import math
 import random
 import statistics as st
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -118,15 +119,21 @@ def evaluate(rule, rows, trial_sharpes):
     if rows:
         perf = returns["base"]
         profits = {}
+        counts = Counter()
         trades = []
         years = {}
         for r, b in zip(rows, base):
             year = (date(1970, 1, 1) + timedelta(days=r["day"])).year
             years[year] = years.get(year, 1) * (1 + b["net"])
             for name, gain in b["closed"]:
+                name = name.split("/")[-1]
+                counts[name] += 1
                 profits[name] = profits.get(name, 0) + gain
                 trades.append(gain)
         positive = [x for x in profits.values() if x > 0]
+        if rule in ("A", "C"):
+            evidence.update(two_profitable_markets=set(profits) == {"BTC", "ETH"} and len(positive) == 2,
+                            min_market_closures=min(counts["BTC"], counts["ETH"]))
         if positive:
             evidence["largest_symbol_share"] = max(positive) / sum(positive)
         if len(trades) >= 3:
@@ -142,13 +149,13 @@ def evaluate(rule, rows, trial_sharpes):
                         overfit_probability=overfit([returns[k] for k in VARIANTS]))
         if len(rows) >= 1095 and full["trades"] >= 30:
             evidence["prob_drawdown_within_limit"] = survival(perf)
-    reviews = {k: review(k, evidence) for k in STAGES}
+    reviews = {k: review(k, evidence, rule) for k in STAGES}
     stage = "RESEARCH"
     for k in STAGES:
-        stage = advance(k, evidence)
+        stage = advance(k, evidence, rule)
         if stage == k:
             break
-    if stage == "PAPER" and not approved(evidence):
+    if stage == "PAPER" and not approved(evidence, rule):
         stage = "VALIDATION"
     return dict(stage_reached=stage, reviews=reviews, evidence=evidence,
                 full=full, validation=validation, scenarios={k: metrics(v) for k, v in paths.items()})

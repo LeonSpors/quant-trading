@@ -1,0 +1,19 @@
+{
+  "first_day": "2022-01-01",
+  "end_exclusive": "2025-12-19",
+  "released_wallet_start": "2026-12-19",
+  "concentration": {
+    "A": {"limit": 0.70, "assets": ["BTC", "ETH"], "min_closures_each": 10},
+    "B": {"limit": 0.40},
+    "C": {"limit": 0.70, "assets": ["BTC", "ETH"], "min_closures_each": 10}
+  },
+  "diagnostics": {
+    "A": "Frozen trend at completed closes. Next daily open, funding and 20 bp per turnover unit.",
+    "B": "Prior-day source screen and clustering on dated, released journal observations only. Missing membership or timing cannot qualify.",
+    "C": "Both USDC legs, full collateral, positive trailing funding net of basis and four 20 bp charges. One-day holding period.",
+    "control": "cash",
+    "validation": "Last 30 percent of each continuous development segment. No sealed observations.",
+    "scenarios": ["base", "double", "late"]
+  },
+  "promotion": "Only authenticated local observation archives replayed through registered rules can contribute historical development days. Never count proxies, gaps, duplicates, sealed days or backtests as paper days."
+}

@@ -20,7 +20,9 @@ DEPTH = [[["100", "3"]], [["100.01", "3"]]]
 
 def fixture(rule):
     evidence = {c.key: c.limit for s in ("RESEARCH", "BACKTEST", "VALIDATION") for c in GATES[s]}
-    evidence.update(sharpe_delayed=1, max_drawdown=-.05, total_net=.05,
+    evidence.update(two_profitable_markets=True, min_market_closures=15,
+                    largest_symbol_share=.6 if rule in ("A", "C") else .4,
+                    sharpe_delayed=1, max_drawdown=-.05, total_net=.05,
                     sharpe_double_costs=.7, pnl_without_top2=1)
     return dict(account=ACCOUNT, rule=rule, version=VERSION, stage_reached="PAPER",
                 scope="USDC-observed-books", dataset=digest("fixture"),
