@@ -15,6 +15,7 @@ from flask import Flask, redirect, render_template, request
 
 from .execution import ACCOUNTS
 from .history import DAY, reader
+from .handoff import MOUNT, validations
 from .workload import deployment
 
 COOKIE = "__Host-session"
@@ -64,14 +65,16 @@ def overview(account, stamp):
         replay = db.execute("select result from reports where account=? order by day desc limit 1",
                             (account,)).fetchone()
     rules = []
+    grants = validations(stamp)
     for key in "ABC":
         rule = data["rules"][key]
         reasons = data["accounts"][account]["reasons"][key]
         stages = {}
         if key == "A" and account.startswith("Bybit/") and data.get("proxy"):
             stages = data["proxy"]["primary"]
-        rules.append(dict(key=key, name=rule["name"], stages=stages,
-                          gates=[GATES.get(k, "Weitere Prüfung") for k in rule["failed"]],
+        eligible = (account, key) in grants and key in data["accounts"][account].get("approved", [])
+        rules.append(dict(key=key, name=rule["name"], stages=stages, eligible=eligible,
+                          gates=[] if eligible else [GATES.get(k, "Weitere Prüfung") for k in rule["failed"]],
                           reasons=sorted(((LABELS.get(k, "Weitere"), v) for k, v in reasons.items()),
                                          key=lambda pair: -pair[1])))
     return dict(rules=rules, coverage=coverage, active=active, spot=spot, fresh=fresh,
@@ -114,6 +117,7 @@ def create_app(host=None):
 
 def manifest(revision, image):
     obj = deployment("paper-board", "quantcore.board", revision, image, [
+        MOUNT,
         ("history", "/srv/quant/live/paper-history", "/history", True),
         ("research", "/srv/quant/live/paper-rules", "/research", True),
         ("ledger", "/srv/quant/live/paper-sim", "/ledger", True),

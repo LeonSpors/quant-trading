@@ -36,7 +36,7 @@ th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first
 <p>Abdeckung seit Beobachtungsbeginn, maximal 60 Minuten. Tageswerte verwenden abgeschlossene UTC-Tage.</p>
 {% for rule in rules %}
 <section>
-<div class="line"><h2><b>{{ rule.key }}</b> &nbsp;{{ rule.name }}</h2><span class="tag">Paper gesperrt</span></div>
+<div class="line"><h2><b>{{ rule.key }}</b> &nbsp;{{ rule.name }}</h2><span class="tag">{{ 'Paper validiert' if rule.eligible else 'Paper gesperrt' }}</span></div>
 <div class="scroll"><table>
 <thead><tr><th>Phase</th><th>Tage</th><th>Brutto</th><th>Netto</th><th>Max. DD</th><th>Sharpe</th><th>Abschlüsse</th></tr></thead>
 <tbody>{% for field,label in [('full','Backtest'),('validation','Validierung'),('paper','Paper'),('live','Live · gesperrt')] %}
@@ -44,7 +44,8 @@ th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first
 <tr><td>{{ label }}</td><td>{{ x.get('days','–') }}</td><td>{{ pct(x.get('gross')) }}</td><td>{{ pct(x.get('net')) }}</td><td>{{ pct(x.get('drawdown')) }}</td><td>{{ ('%.2f'|format(x.sharpe)).replace('.',',') if x.sharpe is number else '–' }}</td><td>{{ x.get('trades','–') }}</td></tr>
 {% endfor %}</tbody></table></div>
 {% if rule.stages %}<p>Bybit-Modell für beide Kontogrößen · 20 bp je Umsatzseite, ohne Funding, Tiefenprüfung und Rundung. Validierung umfasst die letzten 30 % der Entwicklungsdaten.</p>{% endif %}
-<p><strong>Fehlende oder verfehlte Kriterien</strong> · {{ rule.gates|join(' · ') }}</p>
+{% if rule.eligible %}<p>Automatische Übergabe aktiv. Jede Ausführung unterliegt der Kurs- und Risikoprüfung.</p>
+{% else %}<p><strong>Fehlende oder verfehlte Kriterien</strong> · {{ rule.gates|join(' · ') }}</p>{% endif %}
 <p><strong>Beobachtungen</strong>{% for reason,n in rule.reasons %} · {{ reason }} ({{ n }}){% else %} · Noch keine Daten{% endfor %}</p>
 </section>
 {% endfor %}

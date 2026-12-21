@@ -1,5 +1,6 @@
 """Event-sourced USDC paper ledger. The same transition processes recorded and fresh books."""
 
+import copy
 import json
 import sqlite3
 import zlib
@@ -84,8 +85,46 @@ def risk(s, stamp, capital):
             p.setdefault("stop", stamp)
 
 
+def paired(s, e):
+    """Commit both simulated legs together, including during protective unwinds."""
+    from .primary import carry
+    result = dict(occupied=len(s["positions"]))
+    spot, perp = e["spot"], e["book"]
+    if not spot or not perp or spot["stream"] != e["stream"] + "/spot":
+        return dict(result, reason="missing leg")
+    if abs(spot["time"] - perp["time"]) > 4000:
+        return dict(result, reason="asynchronous legs")
+    trial = copy.deepcopy(s)
+    left = {k: v for k, v in e.items() if k != "spot"}
+    right = dict(left, stream=spot["stream"], book=spot, reference=None)
+    if "target" in e:
+        qty = D(e["target"])
+        if qty:
+            if "C/" + e["stream"] in s["positions"]:
+                return dict(result, reason="occupied")
+            pair, reason = carry(spot, perp, ACCOUNTS[e["account"]], e["rates"])
+            if not pair or pair["perp"][0] != qty:
+                return dict(result, reason=reason if not pair else "changed size")
+        right["target"] = str(-qty)
+    expected = "filled" if "target" in e else "observed"
+    legs = []
+    for event in (left, right):
+        leg = transition(trial, event)
+        if leg["reason"] != expected:
+            return dict(result, reason=leg["reason"])
+        legs.append(leg)
+    s.update(trial)
+    if expected == "filled" and not D(e["target"]):
+        s["trades"] -= 1
+    return dict(legs[0], spot=legs[1])
+
+
 def transition(s, e):
     """Apply one observation or target. Return a decision even on rejection."""
+    if "spot" in e:
+        return paired(s, e)
+    if "rejected" in e:
+        return dict(occupied=len(s["positions"]), reason=e["rejected"])
     account, rule, stream, stamp = (e[k] for k in ("account", "rule", "stream", "ledger"))
     capital = ACCOUNTS[account]
     key = rule + "/" + stream
@@ -93,6 +132,10 @@ def transition(s, e):
     pos = positions.get(key)
     risk(s, stamp, capital)
     result = dict(occupied=len(positions), reason="observed")
+    if "withdrawn" in e:
+        if pos:
+            pos.setdefault("stop", stamp)
+        return dict(result, reason="validation withdrawn")
     if not stream.startswith(account.split("/")[0] + "/"):
         return dict(result, reason="venue")
     if "rate" in e:
@@ -146,6 +189,8 @@ def transition(s, e):
         basis = D(pos["price"]) if reducing else (
             current * D(pos["price"] if pos else 0) + qty * price) / after
         p = positions.setdefault(key, dict(opened=book["received"]))
+        if e.get("source"):
+            p["source"] = e["source"]
         p.update(qty=str(after), price=str(basis), mark=str(mid), marked=book["time"])
     else:
         del positions[key]
