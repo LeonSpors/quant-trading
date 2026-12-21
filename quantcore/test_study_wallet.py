@@ -45,6 +45,8 @@ class WalletTests(unittest.TestCase):
         self.assertFalse(any(x[4]=="consensus" for x in rows))
 
     def test_edge(self):
+        self.assertEqual(normalized(None,{"BTC":(4,40)},100)["BTC"],[1,.4,None])
+        self.assertEqual(normalized({},{"BTC":(4,40)},100)["BTC"],[1,.4,1])
         row = dict(n=5,net=.1,best=[.04,.03])
         data = {str(i):dict(outcomes={"Bybit/180/consensus-60":row}) for i in range(3)}
         self.assertIsNone(edge(data,"Bybit/180","consensus",60,2))
