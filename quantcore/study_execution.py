@@ -9,6 +9,10 @@ from .development import STEPS
 
 
 def historical_book(stream, stamp, levels):
+    if isinstance(levels,dict):
+        if levels["stream"]!=stream or levels["received"]!=stamp or not 0<=stamp-levels["time"]<4000:
+            raise ValueError("observation mismatch")
+        return levels
     symbol = stream.removesuffix("/spot")
     fee = 25 if stream.endswith("/spot") else 20
     step = str(STEPS[symbol])
