@@ -46,7 +46,18 @@ th,td{text-align:right;border-bottom:1px solid #e6ecef;padding:9px 10px}th:first
 {% if rule.details %}
 <p>Bericht vom {{ rule.details.time }} · {{ rule.details.days }} geprüfte UTC-Tage · Mindestabdeckung {{ pct(rule.details.coverage) }}</p>
 <p>Davon {{ rule.details.credited }} historische Tage angerechnet · Keine Anrechnung auf die 90 Tage Vorwärtsprüfung</p>
-<p>Beobachtete Orderbücher · Letzte 30 % der Entwicklungstage als Validierungsfenster</p>
+{% if rule.details.model %}
+<p>Entwicklungsmodell je Konto · Tageskerzen, Funding, Mindestmengen und konservative Kosten.
+Intraday-Schutz am ungünstigen Kursextrem. Historische Handelsregeln und Ausführungen sind modelliert.
+{{ rule.details.samples }} Handelsstichproben · {{ rule.details.gaps }} fehlende Tage im Zeitraum ·
+{{ rule.details.halted }} Tage mit Risikosperre.</p>
+{% elif rule.key == 'B' and not rule.details.credited %}
+<p>Keine qualifizierte Wallet-Historie. Erforderlich sind die damalige 100er-Liste, Empfangszeiten und ausführbare Orderbücher.</p>
+{% endif %}
+{% if rule.details.credited %}
+<p>Entwicklungsdaten bereits untersucht · Letzte 30 % netto {{ pct(rule.details.tail.net) }}.
+Die Validierung zählt nur neue Beobachtungen im Prüfzeitraum.</p>
+{% else %}<p>Beobachtete Orderbücher · Letzte 30 % der Entwicklungstage als Validierungsfenster</p>{% endif %}
 {% else %}<p class="warn">Kein aktueller Validierungsbericht verfügbar.</p>
 {% if rule.stages %}<p>Bybit-Modell für beide Kontogrößen · 20 bp je Umsatzseite, ohne Funding, Tiefenprüfung und Rundung. Validierung umfasst die letzten 30 % der Entwicklungsdaten.</p>{% endif %}
 {% endif %}

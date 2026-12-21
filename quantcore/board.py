@@ -100,8 +100,13 @@ def overview(account, stamp):
             stages = {k: report[k] for k in ("full", "validation")}
             failed = [x["check"] for x in report["reviews"].get(report["stage_reached"], [])
                       if not x["passed"]]
-            details = dict(days=report["verified_days"], coverage=report["minimum_coverage"],
-                           credited=report.get("archive", {}).get("credited", 0),
+            origin = report.get("archive", {})
+            details = dict(days=report["evidence"]["days"], coverage=report["minimum_coverage"],
+                           credited=origin.get("credited", 0),
+                           model=origin.get("status") == "daily development model",
+                           halted=origin.get("halted_days", 0), samples=origin.get("samples", 0),
+                           gaps=origin.get("gaps", 0),
+                           tail=report.get("development_tail", {}),
                            time=datetime.fromtimestamp(report["completed"]/1000, timezone.utc)
                            .strftime("%d.%m.%Y %H:%M UTC"))
         elif key == "A" and account.startswith("Bybit/") and data.get("proxy"):

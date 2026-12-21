@@ -55,7 +55,7 @@ def lookup(history, research, account, rule, signal, stamp, target):
     return None
 
 
-def read_day(history, research, day, cursor, end=None):
+def read_day(history, research, day, cursor, end=None, wallet_rows=None):
     """Read bounded blocks without holding a long transaction on a writer."""
     start = day * DAY
     end = end or start + DAY
@@ -83,6 +83,18 @@ def read_day(history, research, day, cursor, end=None):
     unavailable = defaultdict(int)
     causal = defaultdict(lambda: True)
     ids = defaultdict(hashlib.sha256)
+    if wallet_rows is not None:
+        for account, signal, stamp, reason, target in wallet_rows:
+            key = account, "B"
+            counts[key] += 1
+            unavailable[key] += int(reason in ("observation gap", "missing quote"))
+            ids[key].update(repr((signal, stamp, reason, target)).encode())
+            if target is not None:
+                item = lookup(history, research, account, "B", signal, stamp, target)
+                if item is None:
+                    causal[key] = False
+                else:
+                    events[stamp//PERIOD].append((stamp, "signal", key, item))
     high = cursor
     while True:
         batch = research.execute("""select rowid,account,rule,id,stamp,reason,target from decisions
@@ -91,6 +103,10 @@ def read_day(history, research, day, cursor, end=None):
             break
         for seq, account, rule, signal, stamp, reason, target in batch:
             cursor = seq
+            if rule == "B" and wallet_rows is not None:
+                if high == seq-1:
+                    high = seq
+                continue
             if stamp >= end:
                 continue
             if stamp < start:
@@ -231,9 +247,10 @@ class Trial:
                     fills=self.fills, rejected=self.rejections, gaps=self.gaps, stale=stale)
 
 
-def replay(history, research, day, states, cursor, end=None):
+def replay(history, research, day, states, cursor, end=None, wallet_rows=None):
     end = end or (day + 1) * DAY
-    events, hashes, counts, unavailable, causal, ids, high = read_day(history, research, day, cursor, end)
+    events, hashes, counts, unavailable, causal, ids, high = read_day(
+        history, research, day, cursor, end, wallet_rows)
     runs, by_stream = {}, defaultdict(list)
     for account in ACCOUNTS:
         for rule in RULES:
