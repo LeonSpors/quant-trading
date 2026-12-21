@@ -81,13 +81,15 @@ def download(db, stream, kind, spots):
     while start < stop:
         if venue == "Bybit":
             symbol = coin + ("USDC" if spot else "PERP")
-            query = f"category={'spot' if spot else 'linear'}&symbol={symbol}&startTime={start}&endTime={stop-1}"
+            query = f"category={'spot' if spot else 'linear'}&symbol={symbol}"
             if kind == "bars":
+                query += f"&start={start}&end={stop-1}"
                 data = bybit("kline?interval=D&limit=1000&" + query)
                 if data["symbol"] != symbol:
                     raise ValueError("wrong market")
                 batch = [(int(r[0]), r[1], r[4]) for r in data["list"]]
             else:
+                query += f"&startTime={start}&endTime={stop-1}"
                 data = bybit("funding/history?limit=200&" + query)["list"]
                 if any(r["symbol"] != symbol for r in data):
                     raise ValueError("wrong funding")
