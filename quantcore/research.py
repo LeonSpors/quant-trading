@@ -13,7 +13,7 @@ from .diagnostic import diagnostic
 from .execution import ACCOUNTS, quote
 from .history import DAY, digest, reader, screen
 from .lifecycle import advance, review
-from .paper import approved
+from .handoff import MOUNT, approved, enqueue, validations
 from .primary import A, B, C, REGISTER, carry, clusters, trend, wallet
 from .workload import deployment
 
@@ -64,6 +64,8 @@ def init(path):
           primary key(stream,day));
         create table if not exists experiments(id text primary key,stamp integer,definition text);
         create table if not exists progress(id text primary key,value integer);
+        create table if not exists outbox(id text primary key,confirmed integer,body text);
+        create index if not exists pending_targets on outbox(confirmed);
     """)
     with db:
         db.execute("insert or ignore into experiments values(?,?,?)",
@@ -97,12 +99,12 @@ def groups_at(history, stamp):
         (cutoff - B["history_days"] * DAY, cutoff, cutoff)))
 
 
-def wallets(db, history, stamp, groups, screens):
+def wallets(db, history, stamp, groups, screens, grants=None):
     row = db.execute("select value from progress where id='B'").fetchone()
     last = row[0] if row else history.execute("select coalesce(max(rowid),0) from signals").fetchone()[0]
-    rows = history.execute("""select rowid,id,source,coin,kind,side,confirmed,max(known,confirmed)
+    rows = history.execute("""select rowid,id,source,coin,kind,side,confirmed,max(known,confirmed),event,receipt,price
         from signals where rowid>? order by rowid limit 2000""", (last,)).fetchall()
-    for seq, signal, source, coin, kind, side, confirmed, known in rows:
+    for seq, signal, source, coin, kind, side, confirmed, known, origin, seen, price in rows:
         if known > stamp:
             break
         last = seq
@@ -112,10 +114,10 @@ def wallets(db, history, stamp, groups, screens):
                    where known between ? and ? and rowid<=? and coin=?""",
                    (confirmed - B["window_ms"], known, last, coin))]
         for account, capital in ACCOUNTS.items():
+            stream = account.split("/")[0] + "/" + coin
             eligible = screens[account]
             edge = cost = None
             if source in eligible and known // DAY == stamp // DAY and stamp - confirmed <= 15000:
-                stream = account.split("/")[0] + "/" + coin
                 book = quote(history, stream, stamp - 4000, stamp)
                 if book:
                     bids, asks = book["levels"]
@@ -123,10 +125,14 @@ def wallets(db, history, stamp, groups, screens):
                         float(asks[0][0]) + float(bids[0][0]))
                     cost = capital * B["max_weight"] * (spread + 2 * book["rules"]["bps"] / 10000)
                     edge = eligible[source]
-            target, reason = wallet(event, votes, groups, eligible, edge, cost, False)
+            target, reason = wallet(event, votes, groups, eligible, edge, cost, kind in B["exit"])
+            if seen is None or not origin <= seen <= confirmed or not price:
+                reason, target = "observation gap", None
             if known // DAY != stamp // DAY or stamp - confirmed > 15000:
                 reason, target = "observation gap", None
             log(db, account, "B", signal, stamp, reason, target)
+            enqueue(db, grants or {}, account, "B", stream, signal, stamp, target,
+                    price, origin, seen, source)
     db.execute("insert or replace into progress values('B',?)", (last,))
 
 
@@ -149,7 +155,7 @@ def paired_book(history, stream, t, receipt):
         return book
 
 
-def markets(db, history, stamp, specs):
+def markets(db, history, stamp, specs, grants=None):
     for stream, spec in specs.items():
         key = stream + "/spot"
         try:
@@ -186,27 +192,34 @@ def markets(db, history, stamp, specs):
                 if not stream.startswith(account.split("/")[0] + "/"):
                     continue
                 target = trend(closes, receipt)
+                daily = digest(stream, day)
+                first = not db.execute("select 1 from decisions where account=? and rule='A' and id=?",
+                                       (account, daily)).fetchone()
                 log(db, account, "A", digest(stream, day), receipt,
                     "daily history" if target is None else "candidate", target)
+                if first and target is not None:
+                    enqueue(db, grants or {}, account, "A", stream, daily, receipt, target,
+                            closes[day - 1], day * DAY, receipt)
                 pair, reason = carry(cash, perp, capital, rates)
                 log(db, account, "C", digest(stream, t), receipt, reason,
                     pair["spot"][0] if pair else None)
+                if pair:
+                    enqueue(db, grants or {}, account, "C", stream, digest(stream, t), receipt,
+                            -pair["spot"][0], mid, t, receipt, rates=rates)
 
 
-def publish(db, history, proxy, screens, stamp):
+def publish(db, history, proxy, screens, stamp, grants=None):
     result = dict(stamp=stamp, proxy=proxy, roster=B["roster"], variants=len(REGISTER["variants"]),
                   rules={r["id"]: dict(name=r["name"], **gate(r["id"], proxy)) for r in REGISTER["variants"]},
                   accounts={})
     for account in ACCOUNTS:
-        result["accounts"][account] = dict(screened=len(screens[account]), reasons={
+        result["accounts"][account] = dict(screened=len(screens[account]),
+            approved=[k for k in result["rules"] if (account, k) in (grants or {})], reasons={
             rule: dict(db.execute("""select reason,count(*) from decisions where account=? and rule=?
                 group by reason""", (account, rule))) for rule in result["rules"]})
-    # This release has no validated execution mandate. Never convert a research
-    # candidate or a diagnostic proxy into a paper instruction.
-    for name, value in (("summary", result), ("targets", [])):
-        tmp = ROOT / (name + ".tmp")
-        tmp.write_text(json.dumps(value, allow_nan=False))
-        tmp.replace(ROOT / (name + ".json"))
+    tmp = ROOT / "summary.tmp"
+    tmp.write_text(json.dumps(result, allow_nan=False))
+    tmp.replace(ROOT / "summary.json")
 
 
 def main():
@@ -227,13 +240,14 @@ def main():
         if stamp // 3600000 != refresh:
             specs = instruments()
             refresh = stamp // 3600000
+        grants = validations(stamp)
         with db:
-            wallets(db, history, stamp, groups, screens)
+            wallets(db, history, stamp, groups, screens, grants)
         # Allow the collector to commit the current slot before the spot requests.
         if stamp // 10000 != slot and 1250 <= stamp % 10000 < 3300:
             slot = stamp // 10000
-            markets(db, history, stamp, specs)
-            publish(db, history, proxy, screens, stamp)
+            markets(db, history, stamp, specs, grants)
+            publish(db, history, proxy, screens, stamp, grants)
             Path("/tmp/heartbeat").touch()
         time.sleep(1)
 
@@ -241,6 +255,7 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) == 3:
         print(json.dumps(deployment("paper-rules", "quantcore.research", *sys.argv[1:], [
+            MOUNT,
             ("history", "/srv/quant/live/paper-history", "/history", True),
             ("research", "/srv/quant/live/paper-rules", "/data", False),
         ])))
