@@ -1,0 +1,235 @@
+"""Anonymized direction and execution measurements for the fixed cohort."""
+
+import json
+import math
+import time
+from collections import Counter, defaultdict, deque
+from contextlib import closing
+from decimal import Decimal as D
+from pathlib import Path
+
+from p28.feeds import INFO, read, COINS
+from .backfill import WALLET
+from .development_sources import atomic
+from .history import DAY, digest, reader
+from .execution import ACCOUNTS, quote, plan
+from .primary import B, clusters
+from .study_series import register
+
+HORIZONS = (15,60,240)
+VARIANTS = tuple(f"{name}-{h}" for name in ("direct","consensus") for h in HORIZONS)
+WINDOW = 60000
+
+
+def cohort():
+    people = json.loads(Path("/watch.json").read_bytes())["people"]
+    with closing(reader("/legacy/tracking.sqlite")) as db:
+        for i in ("cohort","p46"):
+            people += json.loads(db.execute("select body from snapshots where id=?",(i,)).fetchone()[0])
+    result = {x["address"].lower():digest(x["alias"]) for x in people}
+    if len(result)!=100 or len(set(result.values()))!=100:
+        raise ValueError("fixed roster")
+    return result
+
+
+def normalized(old, current, equity):
+    if not math.isfinite(equity) or equity<=0:
+        return {}
+    result = {}
+    for coin,(qty,notional) in current.items():
+        prev = old.get(coin,(0,0))[0]
+        if qty and math.isfinite(qty) and 0<notional<math.inf:
+            result[coin] = [1 if qty>0 else -1, min(1,notional/equity),
+                            min(1,abs(qty-prev)/max(abs(prev),abs(qty))) if old is not None else None]
+    return result
+
+
+def sample(root):
+    # Reuse the same public endpoint and cohort. Never persist addresses or account balances.
+    prior = {}
+    while True:
+        try:
+            roster = cohort()
+            path = root/"roster.json"
+            identity = digest(sorted(roster.values()))
+            if path.exists() and json.loads(path.read_bytes())["identity"]!=identity:
+                raise ValueError("cohort changed")
+            if not path.exists():
+                atomic(path,dict(identity=identity,size=100,known=time.time_ns()//1000000))
+            for address,source in roster.items():
+                time.sleep(15)
+                try:
+                    data = read(INFO,dict(type="clearinghouseState",user=address))
+                    now = time.time_ns()//1000000
+                    if not 0<=now-data["time"]<10000:
+                        continue
+                    positions = {x["coin"]:(float(x["szi"]),float(x["positionValue"]))
+                                 for x in (a["position"] for a in data["assetPositions"]) if x["coin"] in COINS}
+                    ratios = normalized(prior.get(source),positions,float(data["marginSummary"]["accountValue"]))
+                    prior[source] = positions
+                    with (root/f"weights-{now//DAY}.jsonl").open("a") as out:
+                        out.write(json.dumps([now,source,ratios],allow_nan=False)+"\n")
+                except Exception:
+                    time.sleep(45)
+        except Exception as exc:
+            print("cohort unavailable",type(exc).__name__,flush=True)
+            time.sleep(300)
+
+
+def weights(root,day):
+    for d in (day-1,day):
+        path = root/f"weights-{d}.jsonl"
+        if path.exists():
+            for line in path.read_text().splitlines():
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
+
+
+def candidates(db,day,samples,stats):
+    start = day*DAY
+    groups = clusters(db.execute("""select source,coin,side,event from signals
+        where known>=? and known<? and confirmed<? and event<=receipt and receipt<=confirmed
+        and kind in ('Neu','Wechsel')""",(start-B["history_days"]*DAY,start,start)))
+    snapshots = deque(sorted(samples))
+    recent = {}
+    votes = defaultdict(dict)
+    seen = set()
+    rows = db.execute("""select id,source,coin,kind,side,event,receipt,confirmed,known
+          from signals where known>=? and known<? order by max(known,confirmed),rowid""",
+          (start-WINDOW,start+DAY))
+    for uid,source,coin,kind,side,event,receipt,confirmed,known in rows:
+        if uid in seen:
+            stats["duplicates"]+=1
+            continue
+        seen.add(uid)
+        if None in (event,receipt,confirmed,known) or not event<=receipt<=confirmed:
+            stats["invalid"]+=1
+            continue
+        t = max(known,confirmed)
+        if not start-WINDOW<=t<start+DAY:
+            continue
+        if t>=start:
+            stats["events"]+=1
+            stats["adjusted"]+=int(known<confirmed)
+        while snapshots and snapshots[0][0]<=t:
+            at,name,items = snapshots.popleft()
+            recent[name] = (at,items)
+        pool = votes[coin]
+        for name in list(pool):
+            if t-pool[name][0]>=WINDOW:
+                del pool[name]
+        if kind in B["exit"]:
+            pool.pop(source,None)
+            continue
+        if side not in (-1,1) or t-event>15000:
+            stats["delayed"]+=1
+            continue
+        if kind=="Mehr":
+            if source in pool and pool[source][1]==side:
+                pool[source][2] = min(1,pool[source][2]*1.1)
+            continue
+        if kind not in B["entry"]:
+            continue
+        stamp,items = recent.get(source,(0,{}))
+        info = items.get(coin)
+        weight = .5
+        if info and info[0]==side and t-stamp<1800000 and info[2] is not None:
+            weight = min(1,.5+.25*info[1]+.25*info[2])
+            stats["weighted"]+=1
+        else:
+            stats["missing_weight"]+=1
+        pool[source] = [t,side,weight/(1+(t-event)/2000)]
+        if t<start:
+            continue
+        yield uid,coin,side,t,"direct",t-event
+        independent = {}
+        for name,(_,direction,w) in pool.items():
+            group = groups.get(name,name)
+            if group not in independent or abs(independent[group])<w:
+                independent[group] = direction*w
+        if sum(x*side>0 for x in independent.values())>=2 and sum(independent.values())*side>0:
+            yield uid,coin,side,t,"consensus",t-event
+
+
+def outcome(db,account,coin,side,t,horizon,delay=0):
+    stream = account.split("/")[0]+"/"+coin
+    start = t+delay
+    entry = quote(db,stream,start,start+15000)
+    if not entry:
+        return None
+    end = entry["received"]+horizon*60000
+    exit_book = quote(db,stream,end,end+15000)
+    if not exit_book:
+        return None
+    budget = D(ACCOUNTS[account])/10
+    try:
+        qty,px,mid,fee = plan(entry,side*budget/D(entry["levels"][1][0][0]))
+        other,close,mark,exit_fee = plan(exit_book,-qty,True)
+    except ValueError:
+        return None
+    if qty!=-other:
+        return None
+    interval = entry["rules"]["interval"]
+    n = exit_book["received"]//interval-entry["received"]//interval
+    rates = list(db.execute("""select rate,known from payments where stream=? and due>? and due<=?""",
+                            (stream,entry["received"],exit_book["received"])))
+    if len(rates)!=n:
+        return None
+    funding = -qty*mid*sum(D(x) for x,_ in rates)
+    gross = qty*(mark-mid)
+    net = qty*(close-px)-fee-exit_fee+funding
+    known = max([exit_book["received"]]+[u for _,u in rates])
+    return float(gross/budget),float(net/budget),known,entry["received"]-t
+
+
+def measure(db,day,root):
+    stats = Counter()
+    groups = defaultdict(list)
+    available = db.execute("select 1 from books where slot>=? and slot<? limit 1",
+                           (day*8640,(day+1)*8640)).fetchone()
+    for uid,coin,side,t,mode,lag in candidates(db,day,weights(root,day),stats):
+        stats[mode]+=1
+        if not available:
+            stats["unresolved"]+=len(ACCOUNTS)*len(HORIZONS)
+            continue
+        for account in ACCOUNTS:
+            for h in HORIZONS:
+                result = outcome(db,account,coin,side,t,h)
+                if result and result[2]<(day+1)*DAY:
+                    groups[account+"/"+mode+"-"+str(h)].append(result)
+                else:
+                    stats["unresolved"]+=1
+    summary = {}
+    for k,rows in groups.items():
+        net = [r[1] for r in rows]
+        summary[k] = dict(n=len(rows),gross=sum(r[0] for r in rows),net=sum(net),
+                          best=sorted(net,reverse=True)[:2],execution=sum(r[3] for r in rows))
+    return dict(counts=dict(stats), outcomes=summary)
+
+
+def edge(days,account,mode,h,day):
+    key = account+"/"+mode+"-"+str(h)
+    rows = [v["outcomes"][key] for d,v in days.items() if int(d)<day and key in v["outcomes"]]
+    n = sum(r["n"] for r in rows)
+    if n<10 or len(rows)<3:
+        return None
+    top = sorted([x for r in rows for x in r["best"]],reverse=True)[:2]
+    return (sum(r["net"] for r in rows)-sum(top))/(n-2)
+
+
+def run(root):
+    spec = register(root,"B",VARIANTS,["study_wallet.py"])
+    path = root/"B-screen.json"
+    data = json.loads(path.read_bytes()) if path.exists() else {}
+    if data.get("method")!=spec["method"]:
+        data = dict(spec,days={})
+    today = (time.time_ns()//1000000-900000)//DAY
+    with closing(reader("/history/history.sqlite")) as db:
+        for day in range(WALLET,today):
+            if str(day) not in data["days"]:
+                data["days"][str(day)] = measure(db,day,root)
+    data["stamp"] = time.time_ns()//1000000
+    atomic(path,data)
+    return data

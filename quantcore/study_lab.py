@@ -15,7 +15,7 @@ from .workload import deployment
 
 ROOT = Path("/data")
 ARCHIVE = Path("/archive/public.sqlite")
-MODULES = ("study_trend","study_carry")
+MODULES = ("study_trend","study_carry","study_wallet")
 
 
 def jobs(root, cache):
@@ -39,6 +39,9 @@ def summary(root):
 
 
 def run():
+    from threading import Thread
+    from .study_wallet import sample
+    Thread(target=sample,args=(ROOT,),daemon=True).start()
     retry = {}
     while True:
         try:
@@ -72,8 +75,11 @@ if __name__ == "__main__":
             ("development","/srv/quant/live/development","/development",True),
             ("history","/srv/quant/live/paper-history","/history",True),
             ("research","/srv/quant/live/paper-rules","/research",True),
+            ("legacy","/srv/quant/live/p36","/legacy",True),
+            ("watch","/srv/quant/live/p28-watch/watch.json","/watch.json",True),
             ("cache","/srv/quant/live/study-lab","/data",False)])
         pod = obj["spec"]["template"]["spec"]
+        next(x for x in pod["volumes"] if x["name"]=="watch")["hostPath"]["type"] = "File"
         pod["terminationGracePeriodSeconds"] = 4
         worker = pod["containers"][0]
         worker["resources"]["limits"] = dict(cpu="700m",memory="1Gi")
