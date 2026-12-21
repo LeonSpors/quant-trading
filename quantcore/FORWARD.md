@@ -1,8 +1,10 @@
 # Independent validation and isolated paper accounts
 
-The primary tests are the 30/90/180 vote for A, independent 60-minute consensus for B and dynamic carry for C. The other horizons, risk configurations, neighbors and stresses are counted comparisons. Never choose a different primary from these results. There are 112 registered account and variant combinations. All source windows already inspected are development data.
+The primary tests are the 30/90/180 vote for A, independent 60-minute consensus for B and dynamic carry for C. The other horizons, risk configurations, neighbors and stresses are counted comparisons. Never choose a different primary from these results. There are 116 registered account and variant combinations. All source windows already inspected are development data.
 
 The study-lab worker reconstructs ten-second Bybit USDC books and retains ordered trade extremes within each interval. This identifies observed triggers, not the exact first tick through a stop. A trade cannot be a fill. There is no depth interpolation. The first sampled post-decision book must be fresh and deep enough. Missing days, invalid sequences and fills without quotes are excluded from qualification. The archive is progressive. Development fee and lot assumptions may differ from historical filters. No historical Hyperliquid depth is purchased.
+
+A 15 percent wallet sizing comparison retains the portfolio limits and uses its own prior costs. A paired five-second latency diagnostic uses later observed books and never enters ranking. Public fill transitions are partial, retrospective counts only, without inferred confirmation times or historical equity.
 
 The lab reads the existing fixed roster and queries public positions sequentially every 15 seconds across the cohort. Weights reflect the latest prior sample only. The first observation cannot establish an exposure change. Missing weights use a neutral vote. Event clocks remain intact in the source. Comparisons use the later of confirmation and ingestion. Gross and net responses are overlapping event statistics, not portfolio returns. The cohort has selection bias and incomplete historical data. Do not infer independence from a short clustering window.
 

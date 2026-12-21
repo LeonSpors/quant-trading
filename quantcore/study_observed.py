@@ -38,7 +38,7 @@ def wallet_replay(account,day,screen,ticks,states,variants):
             mode,minutes = (v if v not in STRESS else PRIMARY["B"]).split("-")
             if kind==3:
                 signal,side,style,lag = x
-                if style!=mode or pos or s in e.data["pending"]:
+                if style!=("consensus" if mode=="sized" else mode) or pos or s in e.data["pending"]:
                     continue
                 edge = study_wallet.edge(screen,account,mode,int(minutes),day)
                 book = e.data.get("reference",{}).get(s)
@@ -50,7 +50,7 @@ def wallet_replay(account,day,screen,ticks,states,variants):
                 if edge <= (ask-bid)/bid+fee or lag>15000:
                     e.reject("cost")
                     continue
-                weight = {"near":.09,"far":.08}.get(v,.1)
+                weight = {"near":.09,"far":.08,"sized-60":.15}.get(v,.1)
                 qty = min(e.capital,float(e.s["equity"]))*weight/ask
                 if v=="late":
                     e.data.setdefault("delayed",{})[s] = [t,side*qty]

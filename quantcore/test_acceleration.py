@@ -10,6 +10,23 @@ def sample(d, parent=None, ok=True):
     return dict(day=d, parent=parent, id=d, verified=ok, results=results)
 
 
+class Feasibility(unittest.TestCase):
+    def test_partial(self):
+        from .study_wallet import reconstruct
+        row = dict(coin="BTC",tid=1,startPosition="3",sz="2",side="A",time=10)
+        out = reconstruct([row,row,dict(row,tid=2,sz="4"),dict(row,time=20)],0,20)
+        self.assertEqual(out,dict(duplicate=1,reduce=1,flip=1,capped=0))
+
+    def test_sized(self):
+        from .study_review import DAY
+        key = ACCOUNT+"/sized-60"
+        rows = {str(d):dict(outcomes={key:dict(n=5,net=.10,best=[.02,.02])}) for d in range(T-3,T)}
+        ticks = quotes(1)+[(T*DAY+100,3,"Bybit/BTC",("x",1,"consensus",200))]+quotes(10500)
+        data = consume(ACCOUNT,"B",T,{},ticks,{},rows)["results"]
+        self.assertEqual(data["sized-60"]["fills"],1)
+        self.assertEqual(data["consensus-60"]["fills"],0)
+
+
 class Warmup(unittest.TestCase):
     def test_seed(self):
         from .study_review import seed, markets, initialize, DAY

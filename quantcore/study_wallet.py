@@ -17,7 +17,7 @@ from .primary import B, clusters
 from .study_series import register
 
 HORIZONS = (15,60,240)
-VARIANTS = tuple(f"{name}-{h}" for name in ("direct","consensus") for h in HORIZONS)
+VARIANTS = tuple(f"{name}-{h}" for name in ("direct","consensus") for h in HORIZONS)+("sized-60",)
 WINDOW = 60000
 
 
@@ -42,6 +42,41 @@ def normalized(old, current, equity):
             result[coin] = [1 if qty>0 else -1, min(1,notional/equity),
                             min(1,abs(qty-prev)/max(abs(prev),abs(qty))) if old is not None else None]
     return result
+
+
+def reconstruct(rows,lo,hi):
+    # Reconstruct each reported position transition locally, without assuming
+    # that the first position is zero or that fills are a complete history.
+    counts = Counter()
+    seen = set()
+    for r in rows:
+        if r["coin"] not in COINS or not lo<=r["time"]<hi:
+            continue
+        key = (r["coin"],r["tid"])
+        if key in seen:
+            counts["duplicate"] += 1
+            continue
+        seen.add(key)
+        start,size = D(r["startPosition"]),D(r["sz"])
+        if not start.is_finite() or not size.is_finite() or size<=0 or r["side"] not in ("A","B"):
+            raise ValueError("fill")
+        end = start+(size if r["side"]=="B" else -size)
+        kind = ("entry" if not start else "exit" if not end else "flip" if start*end<0
+                else "increase" if abs(end)>abs(start) else "reduce")
+        counts[kind] += 1
+    counts["capped"] = int(len(rows)>=2000)
+    return dict(counts)
+
+
+def archive_sample(root,address,source,now):
+    path = root/"public-transitions.json"
+    data = json.loads(path.read_bytes()) if path.exists() else {}
+    if source in data:
+        return
+    lo = WALLET*DAY
+    rows = read(INFO,dict(type="userFillsByTime",user=address,startTime=lo,endTime=now-1))
+    data[source] = dict(known=time.time_ns()//1000000,until=now,counts=reconstruct(rows,lo,now))
+    atomic(path,data)
 
 
 def sample(root):
@@ -69,6 +104,10 @@ def sample(root):
                     prior[source] = positions
                     with (root/f"weights-{now//DAY}.jsonl").open("a") as out:
                         out.write(json.dumps([now,source,ratios],allow_nan=False)+"\n")
+                    try:
+                        archive_sample(root,address,source,now)
+                    except Exception as exc:
+                        print("transition unavailable",type(exc).__name__,flush=True)
                 except Exception as exc:
                     print("sample unavailable",type(exc).__name__,flush=True)
                     time.sleep(45)
@@ -156,30 +195,34 @@ def candidates(db,day,samples,stats,lo=None,hi=None):
             yield uid,coin,side,t,"consensus",t-event
 
 
-def outcome(db,account,coin,side,t,horizon,delay=0):
+def outcome(db,account,coin,side,t,horizon,delay=0,mode="",reasons=None):
+    def reject(why):
+        if reasons is not None:
+            reasons[why] += 1
+        return None
     stream = account.split("/")[0]+"/"+coin
     start = t+delay
     entry = quote(db,stream,start,start+15000)
     if not entry:
-        return None
+        return reject("entry")
     end = entry["received"]+horizon*60000
     exit_book = quote(db,stream,end,end+15000)
     if not exit_book:
-        return None
-    budget = D(ACCOUNTS[account])/10
+        return reject("exit")
+    budget = D(ACCOUNTS[account])*(D(".15") if mode=="sized" else D(".10"))
     try:
         qty,px,mid,fee = plan(entry,side*budget/D(entry["levels"][1][0][0]))
         other,close,mark,exit_fee = plan(exit_book,-qty,True)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        return reject(str(exc))
     if qty!=-other:
-        return None
+        return reject("partial exit")
     interval = entry["rules"]["interval"]
     n = exit_book["received"]//interval-entry["received"]//interval
     rates = list(db.execute("""select rate,known from payments where stream=? and due>? and due<=?""",
                             (stream,entry["received"],exit_book["received"])))
     if len(rates)!=n:
-        return None
+        return reject("funding")
     funding = -qty*mid*sum(D(x) for x,_ in rates)
     gross = qty*(mark-mid)
     net = qty*(close-px)-fee-exit_fee+funding
@@ -190,18 +233,32 @@ def outcome(db,account,coin,side,t,horizon,delay=0):
 def measure(db,day,root):
     stats = Counter()
     groups = defaultdict(list)
+    checks = defaultdict(Counter)
     available = db.execute("select 1 from books where slot>=? and slot<? limit 1",
                            (day*8640,(day+1)*8640)).fetchone()
     for uid,coin,side,t,mode,lag in candidates(db,day,weights(root,day),stats):
         stats[mode]+=1
         if not available:
-            stats["unresolved"]+=len(ACCOUNTS)*len(HORIZONS)
+            stats["unresolved"]+=len(ACCOUNTS)*(len(HORIZONS)+int(mode=="consensus"))
             continue
         for account in ACCOUNTS:
-            for h in HORIZONS:
-                result = outcome(db,account,coin,side,t,h)
+            cases = [(mode,h) for h in HORIZONS]
+            if mode=="consensus":
+                cases.append(("sized",60))
+            for style,h in cases:
+                name = account+"/"+style+"-"+str(h)
+                report = checks[name]
+                report["signals"] += 1
+                result = outcome(db,account,coin,side,t,h,mode=style,reasons=report)
                 if result and result[2]<(day+1)*DAY:
-                    groups[account+"/"+mode+"-"+str(h)].append(result)
+                    groups[name].append(result)
+                    report["executed"] += 1
+                    report["lag_ms"] += result[3]
+                    if style=="consensus" and h==60:
+                        later = outcome(db,account,coin,side,t,h,delay=5000)
+                        if later and later[2]<(day+1)*DAY:
+                            report["simulated_5s"] += 1
+                            report["delta_net"] += later[1]-result[1]
                 else:
                     stats["unresolved"]+=1
     summary = {}
@@ -209,7 +266,7 @@ def measure(db,day,root):
         net = [r[1] for r in rows]
         summary[k] = dict(n=len(rows),gross=sum(r[0] for r in rows),net=sum(net),
                           best=sorted(net,reverse=True)[:2],execution=sum(r[3] for r in rows))
-    return dict(counts=dict(stats), outcomes=summary)
+    return dict(counts=dict(stats), outcomes=summary, checks=checks)
 
 
 def edge(days,account,mode,h,day):
